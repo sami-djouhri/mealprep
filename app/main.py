@@ -1,6 +1,9 @@
 """MealPrep MVP – FastAPI application."""
 
+import asyncio
+import re
 import time
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -14,6 +17,7 @@ from app.db import SessionLocal
 from app.domain import DomainError
 import app.tenant  # noqa: F401  (Multi-Tenant-Scoping fuer Session-Events)
 from app.api.routes_api import router as api_router
+from app.api.routes_app import router as app_router
 from app.api.routes_dashboard import router as dashboard_router
 from app.api.routes_inventory import router as inventory_router
 from app.api.routes_planning import router as planning_router
@@ -22,6 +26,9 @@ from app.api.routes_recipes import html_router as recipes_html_router
 from app.api.routes_recipes import ingredients_html_router
 from app.api.routes_recipes import router as recipes_router
 from app.api.routes_shopping import router as shopping_router
+from app.api.routes_vorliebe import html_router as vorliebe_html_router
+from app.api.routes_vorliebe import router as vorliebe_router
+from app.services import rezept_vault, tagestakt
 from app.services.lager_adapter import LagerUnavailable
 
 # ---------------------------------------------------------------------------
@@ -32,6 +39,12 @@ RATE_WINDOW = 60  # seconds
 _rate_store: dict[str, tuple[int, float]] = {}  # ip -> (count, window_start)
 _rate_last_cleanup = time.monotonic()
 RATE_CLEANUP_INTERVAL = 300  # 5 minutes
+# Nicht mitgezaehlt: statische Dateien und Rezeptbilder (nur lesend, GET).
+# Seit jedes Rezept ein Bild hat (2026-11-04), laedt die Rezeptliste eins je
+# Rezept; mit ueber hundert Rezepten loeste ein einziger Seitenaufruf die
+# Bremse aus. Hinter Tardis kommen alle Nutzer von derselben Adresse, die 60
+# teilen sich also alle.
+RATE_FREI = re.compile(r"^/(static/|recipes/\d+/bild$)")
 
 
 class AutheliaHeaderMiddleware(BaseHTTPMiddleware):
@@ -51,6 +64,8 @@ class AutheliaHeaderMiddleware(BaseHTTPMiddleware):
 class RateLimitMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         global _rate_last_cleanup
+        if request.method == "GET" and RATE_FREI.match(request.url.path):
+            return await call_next(request)
         client_ip = request.client.host if request.client else "unknown"
         now = time.monotonic()
 
@@ -106,7 +121,19 @@ if not settings.DEFAULT_OWNER_SUB:
             "saganta/scripts/owner-kennung-eintragen.sh"
         )
 
-app = FastAPI(title="MealPrep", version="0.3.0")
+@asynccontextmanager
+async def _lebensdauer(_app: FastAPI):
+    aufgaben = [asyncio.create_task(rezept_vault.laufen())]
+    if settings.TAGESTAKT:
+        aufgaben.append(asyncio.create_task(tagestakt.laufen()))
+    try:
+        yield
+    finally:
+        for aufgabe in aufgaben:
+            aufgabe.cancel()
+
+
+app = FastAPI(title="MealPrep", version="0.3.0", lifespan=_lebensdauer)
 
 app.add_middleware(RateLimitMiddleware)
 app.add_middleware(AutheliaHeaderMiddleware)
@@ -129,6 +156,7 @@ app.mount("/static", StaticFiles(directory="app/static"), name="static")
 
 # Routers – SPA API first, then legacy HTML
 app.include_router(api_router)
+app.include_router(app_router)
 app.include_router(dashboard_router)
 app.include_router(inventory_router)
 app.include_router(recipes_router)
@@ -137,6 +165,8 @@ app.include_router(ingredients_html_router)
 app.include_router(planning_router)
 app.include_router(profile_router)
 app.include_router(shopping_router)
+app.include_router(vorliebe_router)
+app.include_router(vorliebe_html_router)
 
 
 @app.get("/health", tags=["health"])

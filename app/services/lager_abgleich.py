@@ -239,17 +239,15 @@ def zutat_aus_produkt(
     Naehrwerte, Packungsgroessen, Haltbarkeitstyp und Synonyme. Nichts davon
     wird geraten.
 
-    ⚠️ ``allergens`` bleibt **leer**. Die Allergene sind hier bei 0 von 47
-    Zutaten gesetzt, und das Lager fuehrt sie nicht; ein erfundener Wert waere
-    bei einem Gesundheitsmerkmal die schlechteste Wahl. Leer heisst
-    "unbekannt" und ist als solches lesbar.
+    Allergene werden nicht uebernommen: der Allergen-Zweig ist seit dem
+    2026-11-01 stillgelegt (Entscheid 2026-10-24).
     """
     lager = lager or LagerAdapter()
     produkte = lager.search_products()
     if not produkte:
         raise LagerUnavailable(
             "Lager liefert keine Produktliste. Es wurde keine Zutat angelegt, "
-            "weil sich sonst nicht pruefen laesst, ob es das Produkt gibt."
+            "weil sich sonst nicht prüfen lässt, ob es das Produkt gibt."
         )
 
     produkt = next((p for p in produkte if p.get("id") == lager_product_id), None)
@@ -270,7 +268,7 @@ def zutat_aus_produkt(
     ).scalars().first()
     if schon_verknuepft is not None:
         raise DomainError(
-            "Dieses Produkt ist schon mit einer Zutat verknuepft",
+            "Dieses Produkt ist schon mit einer Zutat verknüpft",
             {
                 "lager_product_id": lager_product_id,
                 "ingredient_id": schon_verknuepft.id,
@@ -287,12 +285,12 @@ def zutat_aus_produkt(
         if schluessel in namen:
             raise DomainError(
                 "Eine Zutat mit diesem Namen gibt es hier schon. Sie muss "
-                "verknuepft werden, nicht neu angelegt.",
+                "verknüpft werden, nicht neu angelegt.",
                 {
                     "lager_product_id": lager_product_id,
                     "ingredient_id": zutat.id,
                     "ingredient_name": zutat.name_canonical,
-                    "hinweis": "POST /inventory/lager-abgleich verknuepft Paare",
+                    "hinweis": "POST /inventory/lager-abgleich verknüpft Paare",
                 },
             )
 
@@ -336,8 +334,8 @@ def bekannte_produkt_ids(lager: LagerAdapter) -> set[int] | None:
     produkte = lager.search_products()
     if not produkte:
         raise LagerUnavailable(
-            "Lager liefert keine Produktliste. Es wurde nichts verknuepft, "
-            "weil sich sonst nicht pruefen laesst, ob es die Produkte gibt."
+            "Lager liefert keine Produktliste. Es wurde nichts verknüpft, "
+            "weil sich sonst nicht prüfen lässt, ob es die Produkte gibt."
         )
     return {p["id"] for p in produkte if "id" in p}
 

@@ -8,11 +8,11 @@ from __future__ import annotations
 import logging
 from datetime import date, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.config import settings
-from app.models import GoalPhase, MealSlot, Recipe, RecipeHidden, RecipeIngredient
+from app.models import GoalPhase, MealSlot, Recipe, RecipeHidden, RecipeIngredient, UserProfile
 from app.schemas import (
     DailyMacroTargets,
     DayNutritionContext,
@@ -21,9 +21,51 @@ from app.schemas import (
     NutritionInfo,
     ScoreBreakdown,
 )
+from app.services import haushalt, vorliebe
 from app.services.lager_adapter import LagerAdapter
 
 log = logging.getLogger(__name__)
+
+
+# ---------------------------------------------------------------------------
+# Passt das Gericht zur Mahlzeit?
+# ---------------------------------------------------------------------------
+# Bis 2026-11-05 stand hier `slot_c = 1.0  # MVP`: der Planer kannte die
+# Mahlzeitart nicht. Gemessen am Plan der naechsten Tage: 4 von 7 Fruehstuecken
+# waren Hauptgerichte, 14 von 17 Mittag- und Abendessen reine
+# Fruehstuecksgerichte. Massstab sind die Tags aus dem Rezept-Vault.
+#
+# * Fruehstueck: nur Rezepte mit Tag "fruehstueck".
+# * Mittag, Abend, Mitnahme: Rezepte mit "mittagessen" oder "abendessen",
+#   dazu Rezepte ganz ohne Mahlzeit-Tag (eigene Rezepte tragen oft keinen).
+# * Snack filtert die Planung selbst ueber den Tag "snack".
+# Bleibt nach dem Filter nichts uebrig, gilt wieder alles: ein Plan mit
+# unpassendem Gericht ist besser als eine leere Mahlzeit.
+
+MAHLZEIT_TAGS = {"fruehstueck", "mittagessen", "abendessen", "snack"}
+
+
+def slot_passung(recipe: Recipe, slot_type: str | None) -> float:
+    """1.0 passt, 0.0 passt nicht (nach den Regeln oben)."""
+    tags = set(recipe.tags or [])
+    if slot_type == "breakfast":
+        return 1.0 if "fruehstueck" in tags else 0.0
+    if slot_type in ("lunch", "dinner", "packed_lunch"):
+        if not tags & MAHLZEIT_TAGS:
+            return 1.0
+        return 1.0 if tags & {"mittagessen", "abendessen"} else 0.0
+    return 1.0
+
+
+def passend_zum_slot(recipes: list[Recipe], slot_type: str | None) -> list[Recipe]:
+    passend = [r for r in recipes if slot_passung(r, slot_type) >= 1.0]
+    return passend or recipes
+
+
+#: Vorsprung eines Probiergerichts im Gesamtwert (Gewichte summieren zu 1).
+PROBIER_BONUS = 0.25
+#: Zutaten-Kategorien, die beim Vorratscheck als vorhanden gelten.
+GRUNDVORRAT = {"Gewürz", "Fett"}
 
 
 class MealDecisionEngine:
@@ -33,7 +75,7 @@ class MealDecisionEngine:
         lager: LagerAdapter | None = None,
         ingredient_reservations: dict[tuple[int, str], float] | None = None,
         excluded_ingredient_ids: set[int] | None = None,
-        user_allergens: set[str] | None = None,
+        fehlende_geraete: set[str] | None = None,
     ):
         self.db = db
         self.lager = lager or LagerAdapter()
@@ -47,8 +89,17 @@ class MealDecisionEngine:
         )
         # Excluded ingredient IDs from user profile
         self._excluded_ingredient_ids: set[int] = excluded_ingredient_ids or set()
-        # User allergens/intolerances (lowercase keys matching ingredient allergens)
-        self._user_allergens: set[str] = user_allergens or set()
+        # Kuechen-Filter. None heisst: aus dem Profil lesen. So wirkt er an
+        # jeder Stelle, die eine Engine baut, ohne dass jede ihn durchreicht.
+        self._fehlende_geraete = fehlende_geraete
+        # Vorliebe je Rezept aus Duell und Rueckmeldungen, einmal je Engine.
+        self._vorliebe: dict[int, float] | None = None
+        # Probierliste („kenn ich nicht"), einmal je Engine.
+        self._probier: set[int] | None = None
+        # Einen Allergen-Filter gibt es bewusst nicht mehr (Entscheid
+        # 2026-10-24: keine Allergien im Haushalt). Er stuetzte sich auf
+        # Allergen-Marken an 0 von 52 Zutaten, sah also nach Schutz aus und
+        # schuetzte vor nichts. Was wirkt, ist die Ausschlussliste oben.
 
     def decide_best_for_slot(
         self,
@@ -66,6 +117,9 @@ class MealDecisionEngine:
         if "max_cook_time" in slot_constraints:
             max_cook = slot_constraints["max_cook_time"]
 
+        # 0) Filter: passt zur Mahlzeit (Fruehstueck zum Fruehstueck)
+        recipes = passend_zum_slot(recipes, slot.slot_type)
+
         # 1) Filter: cook time
         candidates = [r for r in recipes if r.cook_time_min <= max_cook]
         if not candidates:
@@ -77,37 +131,52 @@ class MealDecisionEngine:
             if deduped:
                 candidates = deduped
 
-        # 2) Filter: must-have ingredients available (via Lager)
+        # 2) Filter: must-have ingredients available (via Lager), fuer so
+        # viele Personen, wie an diesem Slot essen (app/services/haushalt.py)
+        faktor = haushalt.faktor(slot)
         feasible = []
         for r in candidates:
-            if self._has_required_ingredients(r):
+            if self._has_required_ingredients(r, faktor):
                 feasible.append(r)
         if not feasible:
-            feasible = candidates  # fallback: score everything
+            # Entscheid 2026-11-06: der Planer schlaegt nur vor, was
+            # der Vorrat hergibt; was darueber hinaus gekocht werden soll, plant
+            # man selbst, und das Fehlende landet auf der Einkaufsliste. Der
+            # fruehere Rueckfall („dann alles bewerten") bleibt nur fuer ein
+            # Lager, das nicht gemessen werden konnte: dort waere „nichts
+            # passt" eine Behauptung ohne Messung.
+            if self.lager.schnappschuss_laden():
+                return None
+            feasible = candidates
+
+        # Probierliste: so lange die Woche noch Platz hat, bekommt ein
+        # unbekanntes Gericht einen Vorsprung (Owner 2026-11-06, Regler im Profil).
+        probier = self._probierliste()
+        probier_offen = bool(probier) and self._probier_rest(slot, probier) > 0
 
         # 3) Score
-        weights = (phase.scoring_weights if phase else
-                   {"w_macro": 0.35, "w_mhd": 0.25, "w_eff": 0.15, "w_slot": 0.10, "w_variety": 0.15})
-        wm = weights.get("w_macro", 0.35)
-        we = weights.get("w_mhd", 0.25)
-        wf = weights.get("w_eff", 0.15)
-        ws = weights.get("w_slot", 0.10)
-        wv = weights.get("w_variety", 0.15)
+        weights = self._gewichte(phase)
+        wm, we, wf = weights["w_macro"], weights["w_mhd"], weights["w_eff"]
+        ws, wv, wp = weights["w_slot"], weights["w_variety"], weights["w_pref"]
 
         scored: list[tuple[Recipe, ScoreBreakdown]] = []
         for r in feasible:
             macro = self._macro_gap_score(r, day_context)
             expiry = self._expiry_utilization_score(r)
             effort = self._effort_score(r, max_cook)
-            slot_c = 1.0  # MVP
+            slot_c = slot_passung(r, slot.slot_type)
             var = self._variety_score(r, day_context)
-            total = wm * macro + we * expiry + wf * effort + ws * slot_c + wv * var
+            pref = self._vorliebe_score(r)
+            total = wm * macro + we * expiry + wf * effort + ws * slot_c + wv * var + wp * pref
+            if probier_offen and r.id in probier:
+                total += PROBIER_BONUS
             bd = ScoreBreakdown(
                 macro_fit=round(macro, 4),
                 expiry_util=round(expiry, 4),
                 effort=round(effort, 4),
                 slot_compat=round(slot_c, 4),
                 variety=round(var, 4),
+                vorliebe=round(pref, 4),
                 total=round(total, 4),
             )
             scored.append((r, bd))
@@ -127,8 +196,11 @@ class MealDecisionEngine:
             score_breakdown=breakdown,
         )
 
-    def reserve_recipe(self, recipe: Recipe) -> None:
-        """Reserve ingredients of a recipe for later planning rounds."""
+    def reserve_recipe(self, recipe: Recipe, faktor: int = 1) -> None:
+        """Reserve ingredients of a recipe for later planning rounds.
+
+        ``faktor``: fuer wie viele Personen gekocht wird (``haushalt.faktor``).
+        """
         for ri in recipe.ingredients:
             if ri.optional_bool:
                 continue
@@ -137,7 +209,7 @@ class MealDecisionEngine:
                 continue
             key = (ing.lager_product_id, ri.unit)
             self._ingredient_reservations[key] = (
-                self._ingredient_reservations.get(key, 0) + ri.amount
+                self._ingredient_reservations.get(key, 0) + ri.amount * faktor
             )
         # Invalidate cache for affected keys
         for key in list(self._availability_cache.keys()):
@@ -164,32 +236,31 @@ class MealDecisionEngine:
         if not recipes:
             return []
 
-        weights = (phase.scoring_weights if phase else
-                   {"w_macro": 0.35, "w_mhd": 0.25, "w_eff": 0.15, "w_slot": 0.10, "w_variety": 0.15})
-        wm = weights.get("w_macro", 0.35)
-        we = weights.get("w_mhd", 0.25)
-        wf = weights.get("w_eff", 0.15)
-        ws = weights.get("w_slot", 0.10)
-        wv = weights.get("w_variety", 0.15)
+        weights = self._gewichte(phase)
+        wm, we, wf = weights["w_macro"], weights["w_mhd"], weights["w_eff"]
+        ws, wv, wp = weights["w_slot"], weights["w_variety"], weights["w_pref"]
         max_cook = settings.DEFAULT_MAX_COOK_TIME_MIN
 
+        faktor = haushalt.faktor(slot)
         results = []
         for r in recipes:
-            feasible = self._has_required_ingredients(r)
-            missing = self._get_missing_ingredients(r) if not feasible else []
+            feasible = self._has_required_ingredients(r, faktor)
+            missing = self._get_missing_ingredients(r, faktor) if not feasible else []
 
             macro = self._macro_gap_score(r, day_context)
             expiry = self._expiry_utilization_score(r)
             effort = self._effort_score(r, max_cook)
-            slot_c = 1.0
+            slot_c = slot_passung(r, slot.slot_type)
             var = self._variety_score(r, day_context)
-            total = wm * macro + we * expiry + wf * effort + ws * slot_c + wv * var
+            pref = self._vorliebe_score(r)
+            total = wm * macro + we * expiry + wf * effort + ws * slot_c + wv * var + wp * pref
             bd = ScoreBreakdown(
                 macro_fit=round(macro, 4),
                 expiry_util=round(expiry, 4),
                 effort=round(effort, 4),
                 slot_compat=round(slot_c, 4),
                 variety=round(var, 4),
+                vorliebe=round(pref, 4),
                 total=round(total, 4),
             )
 
@@ -252,7 +323,7 @@ class MealDecisionEngine:
             feasible=feasible,
         )
 
-    def _get_missing_ingredients(self, recipe: Recipe) -> list[dict]:
+    def _get_missing_ingredients(self, recipe: Recipe, faktor: int = 1) -> list[dict]:
         """Return list of missing ingredients with needed/available amounts."""
         missing = []
         for ri in recipe.ingredients:
@@ -262,16 +333,64 @@ class MealDecisionEngine:
             if not ing or not ing.lager_product_id:
                 continue
             avail = self._get_available_cached(ing.lager_product_id, ri.unit)
-            if avail < ri.amount - 0.001:
+            if avail < ri.amount * faktor - 0.001:
                 missing.append({
                     "name": ing.name_canonical,
-                    "needed": ri.amount,
+                    "needed": ri.amount * faktor,
                     "available": round(avail, 1),
                     "unit": ri.unit,
                 })
         return missing
 
     # ----- scoring components -----
+
+    @staticmethod
+    def _gewichte(phase: GoalPhase | None) -> dict[str, float]:
+        """Die Gewichte der Phase plus der Anteil der Vorliebe.
+
+        Entscheid 2026-11-03: die Vorliebe steuert spuerbar mit, die
+        Makros fuehren. Traegt die Phase kein eigenes ``w_pref``, bekommt die
+        Vorliebe ``GEWICHT_IM_PLAN`` und die uebrigen fuenf werden im selben
+        Verhaeltnis gestaucht; so bleibt die Rangfolge der Phase erhalten und
+        die Summe gleich.
+        """
+        w = dict(phase.scoring_weights if phase and phase.scoring_weights else
+                 {"w_macro": 0.35, "w_mhd": 0.25, "w_eff": 0.15, "w_slot": 0.10, "w_variety": 0.15})
+        for k, v in (("w_macro", 0.35), ("w_mhd", 0.25), ("w_eff", 0.15),
+                     ("w_slot", 0.10), ("w_variety", 0.15)):
+            w.setdefault(k, v)
+        if "w_pref" not in w:
+            rest = 1.0 - vorliebe.GEWICHT_IM_PLAN
+            for k in ("w_macro", "w_mhd", "w_eff", "w_slot", "w_variety"):
+                w[k] = w[k] * rest
+            w["w_pref"] = vorliebe.GEWICHT_IM_PLAN
+        return w
+
+    def _probierliste(self) -> set[int]:
+        if self._probier is None:
+            self._probier = vorliebe.probierliste(self.db)
+        return self._probier
+
+    def _probier_rest(self, slot: MealSlot, probier: set[int]) -> int:
+        """Wie viele Probiergerichte in der Woche dieses Slots noch Platz haben."""
+        profil = self.db.execute(select(UserProfile)).scalars().first()
+        soll = profil.probier_pro_woche if profil else 1
+        if soll <= 0:
+            return 0
+        montag = slot.date - timedelta(days=slot.date.weekday())
+        schon = self.db.execute(
+            select(func.count(MealSlot.id)).where(
+                MealSlot.date >= montag, MealSlot.date < montag + timedelta(days=7),
+                MealSlot.planned_recipe_id.in_(probier),
+            )
+        ).scalar_one()
+        return soll - schon
+
+    def _vorliebe_score(self, recipe: Recipe) -> float:
+        """0 bis 1, ohne Urteil neutral 0,5 (``app/services/vorliebe.py``)."""
+        if self._vorliebe is None:
+            self._vorliebe = vorliebe.rezept_vorliebe(self.db)
+        return self._vorliebe.get(recipe.id, vorliebe.NEUTRAL)
 
     def _macro_fit_score_legacy(self, recipe: Recipe) -> float:
         """Original isolated macro score (protein/kcal ratio). Used as fallback."""
@@ -399,15 +518,20 @@ class MealDecisionEngine:
 
     # ----- helpers -----
 
-    def _has_required_ingredients(self, recipe: Recipe) -> bool:
+    def _has_required_ingredients(self, recipe: Recipe, faktor: int = 1) -> bool:
         for ri in recipe.ingredients:
             if ri.optional_bool:
                 continue
             ing = ri.ingredient
             if not ing or not ing.lager_product_id:
                 continue  # unmapped ingredient: skip availability check
+            if (ing.category or "") in GRUNDVORRAT:
+                # Gewuerze und Oel gelten als da: sie haelt der Mindestbestand
+                # im Lager nach (Owner 2026-11-06), ein Rest Paprikapulver soll
+                # kein Gericht aus dem Plan nehmen.
+                continue
             avail = self._get_available_cached(ing.lager_product_id, ri.unit)
-            if avail < ri.amount - 0.001:
+            if avail < ri.amount * faktor - 0.001:
                 return False
         return True
 
@@ -458,36 +582,16 @@ class MealDecisionEngine:
                     for ri in r.ingredients
                 )
             ]
-        if self._user_allergens:
-            filtered = []
-            for r in recipes:
-                blocked = self._recipe_matches_allergens(r)
-                if blocked:
-                    log.info(
-                        "Rezept '%s' (ID %d) wegen Allergenen ausgeschlossen: %s",
-                        r.name, r.id, ", ".join(blocked),
-                    )
-                else:
-                    filtered.append(r)
-            recipes = filtered
+        fehlend = self._geraete_die_fehlen()
+        if fehlend:
+            recipes = [r for r in recipes if not fehlend.intersection(r.geraete)]
         return recipes
 
-    def _recipe_matches_allergens(self, recipe: Recipe) -> list[str]:
-        """Return list of matched allergen labels if recipe contains any user allergens.
-
-        Only checks non-optional ingredients. Returns empty list if safe.
-        """
-        matched: set[str] = set()
-        for ri in recipe.ingredients:
-            if ri.optional_bool:
-                continue
-            ing = ri.ingredient
-            if not ing:
-                continue
-            ing_allergens = {a.lower() for a in ing.allergens}
-            overlap = ing_allergens & self._user_allergens
-            matched.update(overlap)
-        return sorted(matched)
+    def _geraete_die_fehlen(self) -> set[str]:
+        if self._fehlende_geraete is None:
+            profil = self.db.execute(select(UserProfile)).scalars().first()
+            self._fehlende_geraete = set(profil.fehlende_geraete) if profil else set()
+        return self._fehlende_geraete
 
     def _build_explanation(
         self,
@@ -523,6 +627,11 @@ class MealDecisionEngine:
             reasons.append((
                 bd.variety * weights.get("w_variety", 0.15),
                 "Bringt Abwechslung bei den Makros",
+            ))
+        if bd.vorliebe >= 0.62:
+            reasons.append((
+                (bd.vorliebe - vorliebe.NEUTRAL) * 2 * weights.get("w_pref", 0),
+                "Magst du (aus Duell und Rückmeldungen nach dem Essen)",
             ))
         reasons.append((
             bd.slot_compat * weights.get("w_slot", 0.10),

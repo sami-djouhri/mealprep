@@ -83,7 +83,7 @@ def loese_owner_sub(request) -> str:
         logger.warning("Mandanten-Header %s abgelehnt (sub=%s...)", grund, sub[:8])
         raise HTTPException(
             status.HTTP_401_UNAUTHORIZED,
-            "X-Saganta-Sub ohne gueltige Signatur",
+            "X-Saganta-Sub ohne gültige Signatur",
         )
     logger.warning(
         "Mandanten-Header %s akzeptiert (Beobachtungsphase, sub=%s...). Absender nachziehen, "

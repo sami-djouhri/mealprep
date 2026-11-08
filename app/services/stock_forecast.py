@@ -61,7 +61,7 @@ def calculate_days_of_food(
         return DaysOfFoodResult(
             days=0,
             limiting_ingredient=None,
-            grund="Keine Zutat ist mit einem Lager-Produkt verknuepft.",
+            grund="Keine Zutat ist mit einem Lager-Produkt verknüpft.",
         )
 
     # Zwei Schnappschuesse statt zweier Aufrufe je Zutat. Beide melden mit
@@ -118,8 +118,8 @@ def calculate_days_of_food(
             limiting_ingredient=None,
             details=details,
             grund=(
-                "Keine der verknuepften Zutaten hat Verbrauchsdaten im "
-                "Zeitraum. Der Vorrat laesst sich daraus nicht hochrechnen."
+                "Keine der verknüpften Zutaten hat Verbrauchsdaten im "
+                "Zeitraum. Der Vorrat lässt sich daraus nicht hochrechnen."
             ),
         )
 

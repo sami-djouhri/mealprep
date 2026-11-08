@@ -627,7 +627,7 @@ def seed():
             ("Kreatin", "5g", "morgens", 1, "daily", None, None),
             ("Ashwagandha", "600mg", "morgens", 2, "daily", None, None),
             ("Brahmi", "300mg", "morgens", 3, "daily", None, None),
-            ("Loewenmaehne", "500mg", "morgens", 4, "daily", None, None),
+            ("Löwenmähne", "500mg", "morgens", 4, "daily", None, None),
             ("Vitamin D3", "5000 IU", "morgens", 5, "daily", None,
              {"vitamin_d_iu": 5000}),
             ("Omega-3", "2g", "morgens", 6, "conditional", "fisch",

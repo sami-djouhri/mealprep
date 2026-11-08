@@ -37,7 +37,6 @@ class IngredientCreate(BaseModel):
     typical_pack_sizes: list[int] = Field(default_factory=list)
     shelf_life_type: str = "MHD"
     synonyms: list[str] = Field(default_factory=list)
-    allergens: list[str] = Field(default_factory=list)
     lager_product_id: int | None = None
 
 
@@ -49,7 +48,6 @@ class IngredientOut(BaseModel):
     nutrition_per_100: NutritionInfo | None = None
     typical_pack_sizes: list[int] = Field(default_factory=list)
     shelf_life_type: str
-    allergens: list[str] = Field(default_factory=list)
     lager_product_id: int | None = None
 
     model_config = {"from_attributes": True}
@@ -108,6 +106,17 @@ class RecipeOut(BaseModel):
     ingredients: list[RecipeIngredientOut] = Field(default_factory=list)
     ingredient_categories: list[str] = Field(default_factory=list)
     instructions: str | None = None
+    # Aus dem Rezept-Vault: dort gepflegt, hier nicht bearbeitbar.
+    aus_vault: bool = False
+    techniken: list[str] = Field(default_factory=list)
+    geraete: list[str] = Field(default_factory=list)
+    # Weitere Namen desselben Gerichts (Vault-Feld aliases).
+    aliases: list[str] = Field(default_factory=list)
+    # Bild (app/services/bilder.py): Adresse liefert immer ein Bild; art ist
+    # foto | vault | sinnbild, hinweis nennt Urheber und Lizenz eines Vault-Bilds.
+    bild_url: str | None = None
+    bild_art: str | None = None
+    bild_hinweis: str | None = None
     # Nur bei include_hidden=1 gesetzt: Rezept ist vom Nutzer ausgeblendet.
     hidden: bool = False
 
@@ -124,6 +133,7 @@ class ScoreBreakdown(BaseModel):
     effort: float = 0
     slot_compat: float = 0
     variety: float = 0
+    vorliebe: float = 0.5
     total: float = 0
 
 
@@ -207,74 +217,6 @@ class MealSlotOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
-# ---------------------------------------------------------------------------
-# Shopping
-# ---------------------------------------------------------------------------
-
-class ShoppingLineOut(BaseModel):
-    id: int | None = None
-    ingredient_id: int
-    ingredient_name: str = ""
-    #: Die gespeicherte Absicht: Bedarf minus Bestand zum Zeitpunkt der
-    #: Erzeugung der Liste.
-    needed_amount: float
-    #: Der rohe Bedarf ohne Bestandsabzug. ``None`` heisst "nicht
-    #: nachrechnen": die Zahl stammt aus lagers eigener Vorschlagsrechnung.
-    bedarf_brutto: float | None = None
-    #: Gegen den AKTUELLEN Bestand nachgerechnet, genau einmal und vom rohen
-    #: Bedarf aus. Weicht von ``needed_amount`` ab, sobald jemand von Hand in
-    #: lager ein- oder ausbucht.
-    noch_noetig: float | None = None
-    unit: str
-    suggested_packs: list = Field(default_factory=list)
-    reason_codes: list[str] = Field(default_factory=list)
-    strategic_info: StrategicInfo | None = None
-    gekauft_am: datetime | None = None
-    gekaufte_menge: float | None = None
-    #: False heisst: diese Zeile kann nicht in den Bestand gebucht werden,
-    #: weil die Zutat keinem Lager-Produkt zugeordnet ist.
-    verknuepft: bool = True
-    #: True heisst: lager war nicht erreichbar. ``noch_noetig`` ist dann die
-    #: Absicht und keine Messung. Nicht mit "nichts da" verwechseln.
-    bestand_unbekannt: bool = False
-
-    model_config = {"from_attributes": True}
-
-
-class ShoppingListOut(BaseModel):
-    id: int
-    created_at: datetime
-    status: str
-    lines: list[ShoppingLineOut] = Field(default_factory=list)
-
-    model_config = {"from_attributes": True}
-
-
-class EinkaufAbhaken(BaseModel):
-    """Was beim Abhaken tatsaechlich gekauft wurde.
-
-    Ohne Angabe gilt die geplante Menge. In der Praxis kauft man Packungen
-    und keine Gramm, deshalb ist die Abweichung der Normalfall.
-    """
-
-    menge: float | None = Field(default=None, gt=0, le=1_000_000)
-    mhd: date | None = None
-    ort: str | None = Field(default=None, max_length=50)
-
-
-class EinkaufAbhakenAntwort(BaseModel):
-    line_id: int
-    ingredient_name: str = ""
-    gekaufte_menge: float | None = None
-    unit: str = ""
-    gekauft_am: datetime | None = None
-    lager_stock_entry_id: int | None = None
-
-
-# ---------------------------------------------------------------------------
-# Plan
-# ---------------------------------------------------------------------------
-
 class PlanDayResult(BaseModel):
     date: date
     decisions: list[DecisionResult] = Field(default_factory=list)
@@ -293,11 +235,10 @@ class UserProfileUpdate(BaseModel):
     body_fat_pct: float | None = Field(None, ge=1, le=60)
     activity_level: str | None = None
     waist_cm: float | None = Field(None, ge=30, le=300)
-    allergies: list[str] | None = None
-    intolerances: list[str] | None = None
     target_weight_kg: float | None = None
     kcal_target_override: int | None = Field(None, ge=800, le=10000)
     excluded_ingredient_ids: list[int] | None = None
+    fehlende_geraete: list[str] | None = None
 
 
 class UserProfileOut(BaseModel):
@@ -309,11 +250,10 @@ class UserProfileOut(BaseModel):
     body_fat_pct: float | None
     activity_level: str
     waist_cm: float | None
-    allergies: list[str] = Field(default_factory=list)
-    intolerances: list[str] = Field(default_factory=list)
     target_weight_kg: float | None
     kcal_target_override: int | None
     excluded_ingredient_ids: list[int] = Field(default_factory=list)
+    fehlende_geraete: list[str] = Field(default_factory=list)
 
     model_config = {"from_attributes": True}
 
@@ -505,6 +445,7 @@ class SlotRecipeInfo(BaseModel):
     nutrition: NutritionInfo | None = None
     tags: list[str] = Field(default_factory=list)
     instructions: str | None = None
+    bild_url: str | None = None
 
 
 class DashboardSlot(BaseModel):
@@ -518,17 +459,11 @@ class DashboardSlot(BaseModel):
     missing_ingredients: list[MissingIngredient] = Field(default_factory=list)
     goal_contribution: GoalContribution | None = None
     slot_status: str = "planned"  # "optimal" | "planned" | "replace_recommended"
-
-
-class ShoppingLine(BaseModel):
-    ingredient: str
-    amount: float
-    unit: str
-    reasons: list[str] = Field(default_factory=list)
-
-
-class ShoppingInfo(BaseModel):
-    lines: list[ShoppingLine] = Field(default_factory=list)
+    # Nach dem Essen: "oefter" | "passt" | "seltener", None = noch nicht gefragt
+    rueckmeldung: str | None = None
+    # Fuer wie viele gekocht wird (app/services/haushalt.py); fest = von Hand
+    personen: int = 1
+    personen_fest: bool = False
 
 
 class DayPlan(BaseModel):
@@ -623,6 +558,8 @@ class DashboardState(BaseModel):
     #: sagt, weshalb NICHT zwischen Trainings- und Ruhetag unterschieden
     #: wurde. Das ist die Auskunft, die sonst nur im Protokoll stuende.
     tagesziel: Tagesziel | None = None
+    #: Personen im Haushalt laut Profil; 1 heisst, die Anzeige "für 2" entfaellt.
+    haushalt_personen: int = 1
 
 
 # ---------------------------------------------------------------------------
@@ -635,6 +572,7 @@ class SwapCandidateRecipe(BaseModel):
     cook_time_min: int = 0
     nutrition: NutritionInfo | None = None
     tags: list[str] = Field(default_factory=list)
+    bild_url: str | None = None
     score: ScoreBreakdown = Field(default_factory=ScoreBreakdown)
     feasible: bool = True
     missing_ingredients: list[MissingIngredient] = Field(default_factory=list)

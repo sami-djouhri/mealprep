@@ -227,21 +227,6 @@ def test_uebernahme_legt_zutat_an_und_verknuepft(db):
     assert zutat.synonyms == ["Weizenmehl"]
 
 
-def test_uebernahme_erfindet_keine_allergene(db):
-    """⚠️ Allergene bleiben leer, weil das Lager sie nicht fuehrt.
-
-    Bei einem Gesundheitsmerkmal ist ein erfundener Wert die schlechteste
-    Wahl: leer heisst "unbekannt" und ist als solches lesbar, eine erfundene
-    Liste liest sich als geprueft.
-    """
-    lager = LagerMitBestand([{"id": 18, "name": "Kaese", "default_unit": "g"}])
-
-    zutat = lager_abgleich.zutat_aus_produkt(db, 18, lager)
-    db.commit()
-
-    assert zutat.allergens == []
-
-
 def test_uebernahme_danach_ist_das_produkt_nicht_mehr_fehlend(db):
     """Der Kreis: was uebernommen ist, steht nicht mehr auf der Liste."""
     lager = LagerMitBestand(
@@ -286,7 +271,7 @@ def test_namensgleiche_zutat_wird_zum_verknuepfen_verwiesen(db):
 
     with pytest.raises(DomainError) as fehler:
         lager_abgleich.zutat_aus_produkt(db, 12, lager)
-    assert "verknuepft" in str(fehler.value).lower()
+    assert "verknüpft" in str(fehler.value).lower()
 
 
 def test_uebernahme_bricht_ab_wenn_lager_schweigt(db):

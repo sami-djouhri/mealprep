@@ -3,11 +3,11 @@
 import logging
 from datetime import date
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, File, Query, Request, Response, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from app.db import get_db
 from app.domain import DomainError
@@ -20,7 +20,7 @@ from app.schemas import (
     RecipeOut,
     RecipeUpdate,
 )
-from app.services import lager_abgleich
+from app.services import bilder, lager_abgleich
 from app.services.lager_adapter import LagerAdapter
 from app.services.meal_decision import MealDecisionEngine
 from app.services.profile import ProfileService
@@ -33,26 +33,16 @@ ingredients_html_router = APIRouter(prefix="/zutaten", tags=["zutaten-ui"])
 log = logging.getLogger(__name__)
 templates = Jinja2Templates(directory="app/templates")
 
-# EU-14 Hauptallergene (shared with routes_dashboard)
-EU14_ALLERGENS = [
-    {"key": "gluten", "label": "Gluten"},
-    {"key": "krebstiere", "label": "Krebstiere"},
-    {"key": "eier", "label": "Eier"},
-    {"key": "fisch", "label": "Fisch"},
-    {"key": "erdnuesse", "label": "Erdnuesse"},
-    {"key": "soja", "label": "Soja"},
-    {"key": "laktose", "label": "Milch/Laktose"},
-    {"key": "schalen", "label": "Schalenfruechte"},
-    {"key": "sellerie", "label": "Sellerie"},
-    {"key": "senf", "label": "Senf"},
-    {"key": "sesam", "label": "Sesam"},
-    {"key": "sulfite", "label": "Sulfite"},
-    {"key": "lupine", "label": "Lupine"},
-    {"key": "weichtiere", "label": "Weichtiere"},
-]
+# Tags sind Kennungen ("fruehstueck"), angezeigt wird das Wort dazu.
+TAG_WORTE = {
+    "fruehstueck": "Frühstück", "mittagessen": "Mittagessen", "abendessen": "Abendessen",
+    "snack": "Snack", "high-protein": "Viel Protein", "meal-prep": "Zum Vorkochen",
+    "schnell": "Schnell", "vegetarisch": "Vegetarisch", "vegan": "Vegan", "fisch": "Fisch",
+    "suppe": "Suppe", "ofen": "Aus dem Ofen", "klassiker": "Klassiker", "mitnahme": "Zum Mitnehmen",
+}
+templates.env.filters["tag_wort"] = lambda t: TAG_WORTE.get(t, t.replace("-", " ").capitalize())
 
-
-def _recipe_to_out(r: Recipe) -> RecipeOut:
+def _recipe_to_out(r: Recipe, foto_stand: str | None = None) -> RecipeOut:
     ingredients = []
     for ri in r.ingredients:
         ing = ri.ingredient
@@ -73,7 +63,37 @@ def _recipe_to_out(r: Recipe) -> RecipeOut:
         nutrition_per_portion=r.nutrition_per_portion,
         ingredients=ingredients,
         instructions=r.instructions,
+        aus_vault=r.aus_vault,
+        techniken=r.techniken,
+        geraete=r.geraete,
+        aliases=r.aliases,
+        **_bild_felder(r, foto_stand),
     )
+
+
+def _bild_felder(r: Recipe, foto_stand: str | None) -> dict:
+    if foto_stand is None:
+        # Ohne Angabe selbst nachsehen, sonst zeigte jede Liste das Vault-Bild
+        # statt des eigenen Fotos. Die Sitzung traegt den Mandanten.
+        db = object_session(r)
+        if db is not None:
+            foto_stand = bilder.fotos_je_rezept(db, [r.id]).get(r.id)
+    b = bilder.bild_info(r, foto_stand)
+    return {"bild_url": b["url"], "bild_art": b["art"], "bild_hinweis": b["hinweis"]}
+
+
+def _katalog_sperre(r: Recipe) -> None:
+    """Katalogrezepte gehoeren allen und werden im Rezept-Vault gepflegt.
+
+    Bis zum 2026-11-02 konnte jeder Nutzer sie hier bearbeiten oder
+    loeschen, und zwar fuer alle Nutzer. Ausblenden bleibt erlaubt.
+    """
+    if r.aus_vault:
+        raise DomainError(
+            "Katalogrezept: wird im Rezept-Vault gepflegt (docker/wissen-rezepte). "
+            "Ausblenden geht hier.",
+            {"recipe_id": r.id, "kennung": r.kennung},
+        )
 
 
 def _ingredient_categories(r: Recipe) -> list[str]:
@@ -90,18 +110,16 @@ def _ingredient_categories(r: Recipe) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
+def _fehlende_geraete(db: Session) -> list[str]:
+    """Kuechen-Filter aus dem Profil, fuer den Hinweis an Rezepten."""
+    return ProfileService(db).get_or_create().fehlende_geraete
+
+
 def _get_excluded_ids(db: Session) -> list[int]:
     """Load excluded ingredient IDs from user profile."""
     svc = ProfileService(db)
     p = svc.get_or_create()
     return p.excluded_ingredient_ids
-
-
-def _get_user_allergens(db: Session) -> set[str]:
-    """Load combined allergens + intolerances from user profile (lowercase)."""
-    svc = ProfileService(db)
-    p = svc.get_or_create()
-    return {a.lower() for a in (p.allergies + p.intolerances)}
 
 
 # ---------------------------------------------------------------------------
@@ -173,11 +191,9 @@ def get_goal_ranked_recipes(
     recipes = svc.list_all(excluded_ingredient_ids=excluded)
 
     lager = LagerAdapter()
-    user_allergens = _get_user_allergens(db)
     engine = MealDecisionEngine(
         db, lager,
         excluded_ingredient_ids=set(excluded),
-        user_allergens=user_allergens,
     )
 
     # Build day context
@@ -224,9 +240,51 @@ def get_recipe(recipe_id: int, db: Session = Depends(get_db)):
     return _recipe_to_out(r)
 
 
+@router.get("/{recipe_id}/bild")
+def rezept_bild(recipe_id: int, db: Session = Depends(get_db)):
+    """Immer ein Bild: eigenes Foto, sonst aus dem Vault, sonst Sinnbild."""
+    r = RecipesService(db).get(recipe_id)
+    if not r:
+        raise DomainError("Rezept nicht gefunden", {"recipe_id": recipe_id})
+    daten, mime = bilder.ausliefern(db, r)
+    # privat: ein eigenes Foto darf in keinem geteilten Zwischenspeicher landen.
+    # Die Adresse traegt ?v=<stand>, deshalb darf der Browser lange behalten.
+    return Response(daten, media_type=mime, headers={
+        "Cache-Control": "private, max-age=604800",
+        "X-Content-Type-Options": "nosniff",
+    })
+
+
+@router.post("/{recipe_id}/foto", response_model=RecipeOut)
+async def rezept_foto_hochladen(recipe_id: int, datei: UploadFile = File(...),
+                                db: Session = Depends(get_db)):
+    """Eigenes Foto, geht vor dem Vault-Bild; auch fuer Katalogrezepte (es
+    gehoert dem Nutzer, nicht dem Katalog)."""
+    r = RecipesService(db).get(recipe_id)
+    if not r:
+        raise DomainError("Rezept nicht gefunden", {"recipe_id": recipe_id})
+    roh = await datei.read(bilder.FOTO_MAX_BYTES + 1)
+    f = bilder.foto_speichern(db, r, roh)
+    db.commit()
+    return _recipe_to_out(r, f.stand)
+
+
+@router.delete("/{recipe_id}/foto", response_model=RecipeOut)
+def rezept_foto_loeschen(recipe_id: int, db: Session = Depends(get_db)):
+    r = RecipesService(db).get(recipe_id)
+    if not r:
+        raise DomainError("Rezept nicht gefunden", {"recipe_id": recipe_id})
+    bilder.foto_loeschen(db, recipe_id)
+    db.commit()
+    return _recipe_to_out(r)
+
+
 @router.put("/{recipe_id}", response_model=RecipeOut)
 def update_recipe(recipe_id: int, body: RecipeUpdate, db: Session = Depends(get_db)):
     svc = RecipesService(db)
+    vorher = svc.get(recipe_id)
+    if vorher:
+        _katalog_sperre(vorher)
     r = svc.update(recipe_id, body)
     if not r:
         raise DomainError("Rezept nicht gefunden", {"recipe_id": recipe_id})
@@ -237,6 +295,9 @@ def update_recipe(recipe_id: int, body: RecipeUpdate, db: Session = Depends(get_
 @router.delete("/{recipe_id}", status_code=204)
 def delete_recipe(recipe_id: int, db: Session = Depends(get_db)):
     svc = RecipesService(db)
+    vorher = svc.get(recipe_id)
+    if vorher:
+        _katalog_sperre(vorher)
     if not svc.delete(recipe_id):
         raise DomainError("Rezept nicht gefunden", {"recipe_id": recipe_id})
     db.commit()
@@ -341,28 +402,16 @@ def recipes_list_page(
     all_recipes = svc.list_all()
     all_tags = sorted({t for r in all_recipes for t in r.tags})
 
-    # Collect allergen info per recipe for display
-    allergen_map: dict[int, list[str]] = {}
-    for r in recipes:
-        recipe_allergens: set[str] = set()
-        for ri in r.ingredients:
-            if ri.ingredient and ri.ingredient.allergens:
-                recipe_allergens.update(ri.ingredient.allergens)
-        if recipe_allergens:
-            allergen_map[r.id] = sorted(recipe_allergens)
-
     # Compute goal-match data if profile exists
     goal_match_map = {}
     try:
         lager = LagerAdapter()
         profile_svc = ProfileService(db)
-        user_allergens = _get_user_allergens(db)
         targets = profile_svc.derive_daily_targets()
         if targets and targets.kcal > 0:
             engine = MealDecisionEngine(
                 db, lager,
                 excluded_ingredient_ids=set(excluded),
-                user_allergens=user_allergens,
             )
             today = date.today()
             day_slots = list(
@@ -385,6 +434,7 @@ def recipes_list_page(
         pass
 
     return templates.TemplateResponse(request, "recipes_list.html", {
+        "fehlende_geraete": _fehlende_geraete(db),
         "show_hidden": show_hidden,
         "hidden_count": len(hidden_ids),
         "request": request,
@@ -397,7 +447,6 @@ def recipes_list_page(
         "flash": flash,
         "active_nav": "recipes",
         "goal_match_map": goal_match_map,
-        "allergen_map": allergen_map,
     })
 
 
@@ -506,6 +555,7 @@ def recipe_edit_page(
     r = svc.get(recipe_id)
     if not r:
         raise DomainError("Rezept nicht gefunden", {"recipe_id": recipe_id})
+    _katalog_sperre(r)
     out = _recipe_to_out(r)
     all_ingredients = list(
         db.execute(select(Ingredient).order_by(Ingredient.name_canonical)).scalars().all()
@@ -540,6 +590,7 @@ async def recipe_update_from_form(
     recipe = svc.get(recipe_id)
     if not recipe:
         raise DomainError("Rezept nicht gefunden", {"recipe_id": recipe_id})
+    _katalog_sperre(recipe)
 
     recipe.name = name
     recipe.portions_default = portions_default
@@ -618,11 +669,14 @@ def recipe_delete_from_form(
     db: Session = Depends(get_db),
 ):
     svc = RecipesService(db)
+    vorher = svc.get(recipe_id)
+    if vorher:
+        _katalog_sperre(vorher)
     if not svc.delete(recipe_id):
         raise DomainError("Rezept nicht gefunden", {"recipe_id": recipe_id})
     db.commit()
     return RedirectResponse(
-        url="/rezepte?flash=Rezept+geloescht",
+        url="/rezepte?flash=Rezept+gel%C3%B6scht",
         status_code=303,
     )
 
@@ -640,32 +694,27 @@ def recipe_detail_page(
         raise DomainError("Rezept nicht gefunden", {"recipe_id": recipe_id})
     out = _recipe_to_out(r)
     ingredients = []
-    recipe_allergens: set[str] = set()
     for ri in r.ingredients:
         ing = ri.ingredient
-        ing_allergens = ing.allergens if ing else []
         ingredients.append({
             "name": ing.name_canonical if ing else f"#{ri.ingredient_id}",
             "amount": ri.amount,
             "unit": ri.unit,
             "optional": ri.optional_bool,
-            "allergens": ing_allergens,
         })
-        if ing_allergens:
-            recipe_allergens.update(ing_allergens)
     return templates.TemplateResponse(request, "recipe_detail.html", {
+        "fehlende_geraete": _fehlende_geraete(db),
         "request": request,
         "recipe": out,
         "ingredients": ingredients,
         "ingredient_categories": _ingredient_categories(r),
-        "recipe_allergens": sorted(recipe_allergens),
         "flash": flash,
         "active_nav": "recipes",
     })
 
 
 # ---------------------------------------------------------------------------
-# HTML UI routes (/zutaten): Ingredient allergen management
+# HTML UI routes (/zutaten): Zutatenliste und Lager-Gegenprobe
 # ---------------------------------------------------------------------------
 
 
@@ -687,9 +736,9 @@ def ingredients_list_page(
     # erst seit dem 2026-10-24 - es gab also keine Flaeche, auf der ein
     # ungenutzter Vorrat jemandem aufgefallen waere.
     #
-    # ⚠️ Fail-soft, und zwar bewusst: der Hauptzweck dieser Seite ist die
-    # Allergen-Pflege. Ein nicht erreichbares Lager darf sie nicht
-    # mitnehmen. Die leere Liste wird deshalb von "nicht gefragt"
+    # ⚠️ Fail-soft, und zwar bewusst: die Zutatenliste selbst braucht kein
+    # Lager. Ein nicht erreichbares Lager darf sie nicht mitnehmen. Die
+    # leere Liste wird deshalb von "nicht gefragt"
     # unterschieden (``lager_gefragt``), sonst liest sich ein Ausfall als
     # "alles abgedeckt".
     fehlende_produkte: list = []
@@ -710,41 +759,3 @@ def ingredients_list_page(
         "flash": flash,
         "active_nav": "recipes",
     })
-
-
-@ingredients_html_router.get("/{ingredient_id}/allergene", response_class=HTMLResponse)
-def ingredient_allergens_page(
-    request: Request,
-    ingredient_id: int,
-    flash: str = Query("", alias="flash"),
-    db: Session = Depends(get_db),
-):
-    ing = db.get(Ingredient, ingredient_id)
-    if not ing:
-        raise DomainError("Zutat nicht gefunden", {"ingredient_id": ingredient_id})
-    return templates.TemplateResponse(request, "ingredient_allergens.html", {
-        "request": request,
-        "ingredient": ing,
-        "eu14_allergens": EU14_ALLERGENS,
-        "flash": flash,
-        "active_nav": "recipes",
-    })
-
-
-@ingredients_html_router.post("/{ingredient_id}/allergene", response_class=RedirectResponse)
-async def ingredient_allergens_update(
-    request: Request,
-    ingredient_id: int,
-    db: Session = Depends(get_db),
-):
-    ing = db.get(Ingredient, ingredient_id)
-    if not ing:
-        raise DomainError("Zutat nicht gefunden", {"ingredient_id": ingredient_id})
-    form = await request.form()
-    allergens = [x for x in form.getlist("allergens[]") if x]
-    ing.allergens = allergens
-    db.commit()
-    return RedirectResponse(
-        url=f"/zutaten/{ingredient_id}/allergene?flash=Allergene+gespeichert",
-        status_code=303,
-    )

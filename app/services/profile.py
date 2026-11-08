@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from datetime import date
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.models import BodyMetric, UserProfile
+from app.models import BodyMetric, GoalPhase, UserProfile
 from app.schemas import DailyMacroTargets
 from app.services.fitness_adapter import FitnessAdapter
 
@@ -27,6 +28,59 @@ ACTIVITY_MULTIPLIERS = {
     "active": 1.725,
     "very_active": 1.9,
 }
+
+
+# ---------------------------------------------------------------------------
+# Zielrichtung: die Phase fuehrt, das Zielgewicht warnt (Entscheid 24.10.)
+# ---------------------------------------------------------------------------
+
+RICHTUNGEN = ("defizit", "aufbau", "halten")
+
+#: Kalorienabstand zum TDEE und Makros in g je kg Koerpergewicht je Richtung.
+#: Die Werte sind die bisher hartkodierten, nur an einem Ort.
+RICHTUNG_VORGABEN = {
+    "defizit": {"kcal_delta": -500, "protein_g_per_kg": 2.2, "fat_g_per_kg": 0.9},
+    "aufbau": {"kcal_delta": 300, "protein_g_per_kg": 2.0, "fat_g_per_kg": 0.8},
+    "halten": {"kcal_delta": 0, "protein_g_per_kg": 1.8, "fat_g_per_kg": 0.8},
+}
+
+
+@dataclass(frozen=True)
+class Zielrichtung:
+    richtung: str
+    #: ``phase`` oder ``zielgewicht``: woher die Richtung kommt.
+    quelle: str
+    phase: GoalPhase | None
+    #: Satz fuer die Oberflaeche, wenn das Zielgewicht der Phase widerspricht.
+    widerspruch: str | None = None
+
+
+def _richtung_aus_zielgewicht(p: UserProfile) -> str:
+    if p.target_weight_kg is not None and p.target_weight_kg < p.weight_kg - 1:
+        return "defizit"
+    if p.target_weight_kg is not None and p.target_weight_kg > p.weight_kg + 1:
+        return "aufbau"
+    return "halten"
+
+
+_WIDERSPRUCH = {
+    ("aufbau", "defizit"): "Die Phase steht auf Aufbau, dein Zielgewicht von {z:.0f} kg liegt aber unter deinem Gewicht von {g:.0f} kg.",
+    ("defizit", "aufbau"): "Die Phase steht auf Defizit, dein Zielgewicht von {z:.0f} kg liegt aber über deinem Gewicht von {g:.0f} kg.",
+    ("halten", "defizit"): "Die Phase steht auf Halten, dein Zielgewicht von {z:.0f} kg liegt aber unter deinem Gewicht von {g:.0f} kg.",
+    ("halten", "aufbau"): "Die Phase steht auf Halten, dein Zielgewicht von {z:.0f} kg liegt aber über deinem Gewicht von {g:.0f} kg.",
+}
+
+
+def _aus_vorgabe(makros: dict, schluessel: str, wert: float) -> float:
+    """Fester Wert gewinnt, sonst hebt eine Untergrenze an, senkt aber nie."""
+    try:
+        if makros.get(schluessel) is not None:
+            return float(makros[schluessel])
+        if makros.get(f"{schluessel}_min") is not None:
+            return max(wert, float(makros[f"{schluessel}_min"]))
+    except (TypeError, ValueError):
+        log.warning("Makrovorgabe %s der Phase ist keine Zahl, bleibt bei %s", schluessel, wert)
+    return wert
 
 
 class ProfileService:
@@ -124,34 +178,52 @@ class ProfileService:
 
     # ----- Macro targets -----
 
+    def zielrichtung(self, profile: UserProfile | None = None) -> Zielrichtung:
+        """Welche Richtung gilt, woher sie kommt und ob das Zielgewicht widerspricht.
+
+        **Die aktive Phase fuehrt.** Nur wenn keine Phase aktiv ist oder ihre
+        Richtung NULL ist (vor Migration 0014 angelegt, Name nicht eindeutig),
+        gilt das Zielgewicht wie bisher. Ein Widerspruch wird **angezeigt**,
+        nicht aufgeloest: wer auf Aufbau schaltet und das Zielgewicht vergisst,
+        soll das sehen, statt dass eines von beiden still gewinnt.
+        """
+        p = profile or self.get_or_create()
+        aus_gewicht = _richtung_aus_zielgewicht(p)
+        phase = self.db.execute(
+            select(GoalPhase).where(GoalPhase.is_active.is_(True))
+        ).scalars().first()
+        if phase is None or phase.richtung not in RICHTUNGEN:
+            return Zielrichtung(aus_gewicht, "zielgewicht", phase)
+        widerspruch = None
+        vorlage = _WIDERSPRUCH.get((phase.richtung, aus_gewicht))
+        if vorlage:
+            widerspruch = vorlage.format(z=p.target_weight_kg, g=p.weight_kg)
+        return Zielrichtung(phase.richtung, "phase", phase, widerspruch)
+
     def derive_daily_targets(self, profile: UserProfile | None = None) -> DailyMacroTargets:
-        """Compute daily macro targets based on profile, goal, and TDEE."""
+        """Compute daily macro targets based on profile, goal, and TDEE.
+
+        Richtung aus ``zielrichtung``. Die Makrovorgaben der Phase wirken so,
+        wie sie heissen: ``*_min`` als Untergrenze, ``protein_g_per_kg`` und
+        ``fat_g_per_kg`` als fester Wert. ⚠️ Die Phase "Defi" traegt seit dem
+        16.02. ``protein_g_per_kg_min: 2.0``; als Zielwert gelesen haette das
+        ihr Protein still von 2,2 auf 2,0 gesenkt.
+        """
         p = profile or self.get_or_create()
         tdee = self.calc_tdee(p)
+        ziel = self.zielrichtung(p)
+        vorgabe = RICHTUNG_VORGABEN[ziel.richtung]
 
-        # Determine goal from target_weight_kg vs current weight
         if p.kcal_target_override:
             kcal = float(p.kcal_target_override)
-        elif p.target_weight_kg is not None and p.target_weight_kg < p.weight_kg - 1:
-            # Abnehmen
-            kcal = tdee - 500
-        elif p.target_weight_kg is not None and p.target_weight_kg > p.weight_kg + 1:
-            # Aufbauen
-            kcal = tdee + 300
         else:
-            # Halten
-            kcal = tdee
+            kcal = tdee + vorgabe["kcal_delta"]
 
-        # Determine protein/fat g/kg based on goal direction
-        if p.target_weight_kg is not None and p.target_weight_kg < p.weight_kg - 1:
-            protein_per_kg = 2.2  # mid of 2.0-2.4
-            fat_per_kg = 0.9     # mid of 0.8-1.0
-        elif p.target_weight_kg is not None and p.target_weight_kg > p.weight_kg + 1:
-            protein_per_kg = 2.0  # mid of 1.8-2.2
-            fat_per_kg = 0.8
-        else:
-            protein_per_kg = 1.8  # mid of 1.6-2.0
-            fat_per_kg = 0.8
+        protein_per_kg = vorgabe["protein_g_per_kg"]
+        fat_per_kg = vorgabe["fat_g_per_kg"]
+        makros = ziel.phase.macro_targets if ziel.phase is not None else {}
+        protein_per_kg = _aus_vorgabe(makros, "protein_g_per_kg", protein_per_kg)
+        fat_per_kg = _aus_vorgabe(makros, "fat_g_per_kg", fat_per_kg)
 
         protein_g = p.weight_kg * protein_per_kg
         fat_g = p.weight_kg * fat_per_kg
@@ -224,7 +296,7 @@ class ProfileService:
             return basis, grund
         if not niveau.get("belastbar"):
             grund["grund"] = niveau.get("begruendung") or (
-                "Fitness meldet die Trainingshaeufigkeit noch nicht als belastbar."
+                "Fitness meldet die Trainingshäufigkeit noch nicht als belastbar."
             )
             return basis, grund
 
@@ -268,11 +340,11 @@ class ProfileService:
             "faktor": round(faktor, 4),
             "basis_kcal": basis.kcal,
             "grund": (
-                "Trainingstag: Kohlenhydrate hoch, dafuer an den Ruhetagen "
+                "Trainingstag: Kohlenhydrate hoch, dafür an den Ruhetagen "
                 "entsprechend niedriger. Die Wochensumme bleibt gleich."
                 if ist_training else
-                "Ruhetag: Kohlenhydrate niedriger, dafuer an den Trainingstagen "
-                "hoeher. Die Wochensumme bleibt gleich."
+                "Ruhetag: Kohlenhydrate niedriger, dafür an den Trainingstagen "
+                "höher. Die Wochensumme bleibt gleich."
             ),
         })
 

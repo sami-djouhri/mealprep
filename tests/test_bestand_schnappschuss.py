@@ -2,7 +2,7 @@
 
 Der Fund vom 2026-09-13, aufgetaucht erst im Live-Lauf:
 
-``_generate_no_commit`` rief ``get_available`` **je Zutat**. Bei 47 Zutaten
+Die Rechnung (frueher ``_generate_no_commit``) rief ``get_available`` **je Zutat**. Bei 47 Zutaten
 plus Mindestbestands-Regeln plus Vorlauf waren das rund fuenfzig Anfragen in
 wenigen Sekunden. lager deckelt bei 60 je Minute und Absender und schickt
 darueber hinaus **429** zurueck. ``get_available`` macht aus jedem Fehler eine
@@ -118,7 +118,7 @@ def test_ein_aufruf_statt_einer_je_zutat(db):
     a = _adapter_mit_zaehler(_bestand([]), zaehler)
     svc = ShoppingService(db, a)
 
-    svc.generate_for_window(date.today(), days_ahead=3)
+    svc.fehlende_zutaten(date.today(), days_ahead=3)
 
     assert zaehler.get("/api/stock/available", 0) == 0, \
         "kein Einzelabruf mehr, solange ein Schnappschuss geladen ist"
@@ -143,40 +143,21 @@ def test_kein_schnappschuss_kein_liste(db):
     svc = ShoppingService(db, a)
 
     with pytest.raises(LagerUnavailable):
-        svc.generate_for_window(date.today(), days_ahead=3)
-
-
-def test_alte_liste_bleibt_stehen_wenn_nicht_gemessen_werden_kann(db, mock_lager):
-    """Eine veraltete Liste ist besser als eine erfundene.
-
-    Sie ist wenigstens einmal aus echten Zahlen entstanden.
-    """
-    _zutaten_mit_rezept(db, 2)
-    svc = ShoppingService(db, mock_lager)
-    alt = svc.generate_for_window(date.today(), days_ahead=3)
-    assert alt.status == "open"
-
-    mock_lager.ausgefallen = True
-    with pytest.raises(LagerUnavailable):
-        svc.generate_for_window(date.today(), days_ahead=3)
-
-    db.expire_all()
-    assert svc.get_current().id == alt.id
-    assert svc.get_current().status == "open"
+        svc.fehlende_zutaten(date.today(), days_ahead=3)
 
 
 def test_ohne_lager_wird_weiter_gearbeitet(db):
     """Ein nicht konfiguriertes Lager ist kein Ausfall.
 
-    Ein Selbsthoster ohne lager soll eine Einkaufsliste bekommen, nur eben
+    Ein Selbsthoster ohne lager soll die fehlenden Zutaten bekommen, nur eben
     ohne Bestandsabzug.
     """
     _zutaten_mit_rezept(db, 2)
     svc = ShoppingService(db, LagerAdapter(base_url=""))
 
-    sl = svc.generate_for_window(date.today(), days_ahead=3)
+    zeilen = svc.fehlende_zutaten(date.today(), days_ahead=3)
 
-    assert len(list(sl.lines)) == 2
+    assert len(zeilen) == 2
 
 
 def test_wiederholtes_laden_holt_nicht_noch_einmal():

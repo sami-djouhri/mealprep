@@ -32,7 +32,7 @@ const DAYTYPE_LABELS = {
   arbeit: "Arbeit",
   schule: "Schule",
   urlaub: "Urlaub",
-  feiertag: "Feiertag",
+  feiertag: "Feier\u00adtag",  // weicher Trennstrich: bricht in der schmalen Wochenspalte
   krank: "Krank",
   frei: "Frei",
   wochenende: "WE",
@@ -64,143 +64,6 @@ function icon(name, size) {
     "bar-chart": `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="20" x2="12" y2="10"/><line x1="18" y1="20" x2="18" y2="4"/><line x1="6" y1="20" x2="6" y2="16"/></svg>`,
   };
   return icons[name] || "";
-}
-
-// ---------------------------------------------------------------------------
-// Canvas Recipe Image Generator
-// ---------------------------------------------------------------------------
-
-function hashStr(str) {
-  let hash = 0;
-  for (let i = 0; i < str.length; i++) {
-    hash = ((hash << 5) - hash + str.charCodeAt(i)) | 0;
-  }
-  return Math.abs(hash);
-}
-
-function seededRandom(seed) {
-  let s = seed;
-  return function () {
-    s = (s * 16807 + 0) % 2147483647;
-    return (s - 1) / 2147483646;
-  };
-}
-
-function generateRecipeImage(canvas, recipeName, tags, ingredientCategories) {
-  if (!canvas) return;
-  const ctx = canvas.getContext("2d");
-  const w = canvas.width;
-  const h = canvas.height;
-  const seed = hashStr(recipeName || "recipe");
-  const rng = seededRandom(seed);
-
-  // Determine meal type from tags for color
-  tags = tags || [];
-  const cats = ingredientCategories || [];
-  let baseHue = 260; // default purple
-  if (tags.includes("frühstück") || tags.includes("fruehstueck") || tags.includes("Fruehstueck")) baseHue = 30;
-  else if (tags.includes("mittagessen") || tags.includes("Mittagessen")) baseHue = 155;
-  else if (tags.includes("abendessen") || tags.includes("Abendessen")) baseHue = 265;
-  else if (tags.includes("snack") || tags.includes("Snack")) baseHue = 200;
-
-  // Background gradient
-  const grad = ctx.createLinearGradient(0, 0, w, h);
-  grad.addColorStop(0, `hsl(${baseHue}, 45%, 18%)`);
-  grad.addColorStop(1, `hsl(${(baseHue + 40) % 360}, 50%, 12%)`);
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, w, h);
-
-  // Draw abstract shapes based on categories
-  const numShapes = Math.max(cats.length, 3) + Math.floor(rng() * 4);
-  for (let i = 0; i < numShapes; i++) {
-    const cat = cats[i % Math.max(cats.length, 1)] || "Sonstiges";
-    const x = rng() * w;
-    const y = rng() * h;
-    const sz = 15 + rng() * 50;
-    const alpha = 0.08 + rng() * 0.18;
-    const hueShift = (baseHue + rng() * 80 - 40) % 360;
-
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(rng() * Math.PI * 2);
-    ctx.globalAlpha = alpha;
-
-    if (cat === "Getreide" || cat === "Beilage") {
-      ctx.strokeStyle = `hsl(${hueShift}, 50%, 65%)`;
-      ctx.lineWidth = 2 + rng() * 3;
-      ctx.beginPath();
-      ctx.arc(0, 0, sz, 0, Math.PI * (1 + rng()));
-      ctx.stroke();
-    } else if (cat === "Protein") {
-      ctx.fillStyle = `hsl(${hueShift}, 55%, 60%)`;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, sz, sz * (0.6 + rng() * 0.4), 0, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (cat === "Gemuese") {
-      ctx.fillStyle = `hsl(${140 + rng() * 40}, 55%, 50%)`;
-      ctx.beginPath();
-      ctx.moveTo(0, -sz);
-      ctx.bezierCurveTo(sz * 0.7, -sz * 0.5, sz * 0.5, sz * 0.5, 0, sz);
-      ctx.bezierCurveTo(-sz * 0.5, sz * 0.5, -sz * 0.7, -sz * 0.5, 0, -sz);
-      ctx.fill();
-    } else if (cat === "Milchprodukt") {
-      ctx.fillStyle = `hsl(${hueShift}, 25%, 75%)`;
-      ctx.beginPath();
-      ctx.arc(0, 0, sz * 0.7, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (cat === "Obst") {
-      ctx.fillStyle = `hsl(${(hueShift + 20) % 360}, 65%, 55%)`;
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.arc(0, 0, sz, 0, Math.PI * (0.5 + rng() * 1.2));
-      ctx.closePath();
-      ctx.fill();
-    } else if (cat === "Konserve") {
-      ctx.fillStyle = `hsl(${hueShift}, 35%, 50%)`;
-      ctx.fillRect(-sz / 2, -sz / 3, sz, sz * 0.66);
-    } else if (cat === "Fett") {
-      ctx.fillStyle = `hsl(${40 + rng() * 20}, 60%, 55%)`;
-      ctx.beginPath();
-      ctx.arc(0, 0, sz * 0.35, 0, Math.PI * 2);
-      ctx.fill();
-    } else {
-      ctx.fillStyle = `hsl(${hueShift}, 40%, 55%)`;
-      ctx.beginPath();
-      ctx.arc(0, 0, sz * 0.5, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    ctx.restore();
-  }
-
-  // Dot texture overlay
-  ctx.globalAlpha = 0.04;
-  for (let i = 0; i < 80; i++) {
-    ctx.fillStyle = "#fff";
-    ctx.beginPath();
-    ctx.arc(rng() * w, rng() * h, 1 + rng() * 1.5, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.globalAlpha = 1;
-
-  // Subtle vignette
-  const vignette = ctx.createRadialGradient(w / 2, h / 2, w * 0.25, w / 2, h / 2, w * 0.75);
-  vignette.addColorStop(0, "rgba(0,0,0,0)");
-  vignette.addColorStop(1, "rgba(0,0,0,0.3)");
-  ctx.fillStyle = vignette;
-  ctx.fillRect(0, 0, w, h);
-}
-
-// Initialize canvases on a page (recipe list / detail)
-function initRecipeCanvases() {
-  document.querySelectorAll("canvas[data-recipe-name]").forEach(function (canvas) {
-    const name = canvas.dataset.recipeName || "";
-    const tags = (canvas.dataset.recipeTags || "").split(",").filter(Boolean);
-    const cats = (canvas.dataset.recipeCategories || "").split(",").filter(Boolean);
-    canvas.width = canvas.offsetWidth * (window.devicePixelRatio > 1 ? 2 : 1);
-    canvas.height = canvas.offsetHeight * (window.devicePixelRatio > 1 ? 2 : 1);
-    generateRecipeImage(canvas, name, tags, cats);
-  });
 }
 
 // ---------------------------------------------------------------------------
@@ -246,6 +109,42 @@ function escHtml(str) {
   const div = document.createElement("div");
   div.textContent = str;
   return div.innerHTML;
+}
+
+// ---------------------------------------------------------------------------
+// Meldeleiste (seit 2026-11-08 statt alert(), Entscheid): klein, unten,
+// in der Seite. Erfolg und Info gehen nach gut 4 s von selbst, Fehler bleiben,
+// bis man sie wegtippt. Auch die Skripte in den Vorlagen rufen melden().
+// ---------------------------------------------------------------------------
+
+function melden(text, art) {
+  const fehler = art === "fehler";
+  let leiste = document.getElementById("meldeleiste");
+  if (!leiste) {
+    leiste = document.createElement("div");
+    leiste.id = "meldeleiste";
+    leiste.className = "meldeleiste";
+    document.body.appendChild(leiste);
+  }
+  // Dieselbe Meldung zweimal hintereinander steht nur einmal da.
+  for (const alt of leiste.children) {
+    if (alt.dataset.text === text) alt.remove();
+  }
+  const m = document.createElement("div");
+  m.className = "meldung" + (fehler ? " meldung-fehler" : "");
+  m.setAttribute("role", fehler ? "alert" : "status");
+  m.dataset.text = text;
+  const t = document.createElement("span");
+  t.textContent = text;
+  const zu = document.createElement("button");
+  zu.type = "button";
+  zu.className = "meldung-zu";
+  zu.setAttribute("aria-label", "Meldung schließen");
+  zu.innerHTML = icon("x", 16);
+  zu.addEventListener("click", () => m.remove());
+  m.append(t, zu);
+  leiste.appendChild(m);
+  if (!fehler) setTimeout(() => m.remove(), 4200);
 }
 
 function setLoading(on) {
@@ -304,11 +203,16 @@ async function loadDashboard(date) {
   dayCoachData = null;
   setLoading(true);
   try {
-    state = await api("GET", `/api/dashboard/${date}`);
+    // POST, nicht GET: das Oeffnen plant die naechsten Tage. Der GET liest seit
+    // 2026-11-01 nur noch (app/services/tagestakt.py erklaert, warum).
+    state = await api("POST", `/api/dashboard/${date}`);
     render();
   } catch (e) {
     document.getElementById("app").innerHTML =
-      `<div class="glass-card" style="border-color:var(--red)"><p style="color:var(--red)">Fehler: ${escHtml(e.message)}</p></div>`;
+      `<div class="glass-card" style="border-color:var(--red)" role="alert">
+        <p style="color:var(--saganta-fehler)">Der Tag konnte nicht geladen werden: ${escHtml(e.message)}</p>
+        <button class="btn-secondary" data-action="reload" data-date="${escHtml(date)}" style="margin-top:0.75rem">Erneut versuchen</button>
+      </div>`;
   } finally {
     setLoading(false);
   }
@@ -349,8 +253,9 @@ async function replanDay() {
   try {
     state = await api("POST", `/api/replan/${currentDate}`);
     render();
+    melden("Der Tag ist neu geplant.");
   } catch (e) {
-    alert("Fehler beim Neu-Planen: " + e.message);
+    melden("Nicht neu geplant: " + e.message, "fehler");
   } finally {
     setLoading(false);
   }
@@ -368,9 +273,54 @@ async function commitSlot(slotId) {
       if (dsh) dsh.scrollIntoView({ behavior: "smooth", block: "start" });
     });
   } catch (e) {
-    alert("Fehler: " + e.message);
+    melden("Nicht als gegessen gebucht: " + e.message, "fehler");
   } finally {
     setLoading(false);
+  }
+}
+
+// Nach dem Essen: "öfter / passt / seltener" (Entscheid 2026-11-03).
+// Zählt in die Vorliebe, die der Planer mitgewichtet (app/services/vorliebe.py).
+const RUECKMELDUNG = [
+  ["oefter", "Öfter"],
+  ["passt", "Passt so"],
+  ["seltener", "Seltener"],
+];
+
+function renderRueckmeldung(s) {
+  const knoepfe = RUECKMELDUNG.map(([wert, text]) => {
+    const aktiv = s.rueckmeldung === wert;
+    return `<button class="btn-secondary rueckmeldung-knopf${aktiv ? " aktiv" : ""}" data-action="rueckmeldung"
+      data-slot-id="${s.id}" data-recipe-id="${s.recipe.id}" data-wert="${wert}" aria-pressed="${aktiv}">${text}</button>`;
+  }).join("");
+  const frage = s.rueckmeldung ? "Deine Antwort:" : "Wie oft willst du das essen?";
+  return `<div class="meal-actions rueckmeldung"><span class="rueckmeldung-frage">${frage}</span>${knoepfe}</div>`;
+}
+
+async function personenSetzen(slotId, anzahl) {
+  if (loading) return;
+  setLoading(true);
+  try {
+    state = await api("POST", `/api/slots/${slotId}/personen`, { personen: anzahl });
+    render();
+  } catch (e) {
+    melden("Personenzahl nicht umgestellt: " + e.message, "fehler");
+  } finally {
+    setLoading(false);
+  }
+}
+
+async function rueckmeldungSenden(slotId, recipeId, wert) {
+  if (loading) return;
+  try {
+    await api("POST", "/api/vorliebe/urteil", {
+      ziel: "rezept", art: wert, a_id: recipeId, slot_id: slotId,
+    });
+    const slot = (state.slots || []).find((x) => x.id === slotId);
+    if (slot) slot.rueckmeldung = wert;
+    render();
+  } catch (e) {
+    melden("Antwort nicht gespeichert: " + e.message, "fehler");
   }
 }
 
@@ -380,7 +330,7 @@ async function toggleSupplement(suppId) {
     await api("POST", `/api/supplements/${suppId}/toggle?target_date=${currentDate}`);
     await loadDashboard(currentDate);
   } catch (e) {
-    alert("Fehler: " + e.message);
+    melden("Supplement nicht umgestellt: " + e.message, "fehler");
   }
 }
 
@@ -392,8 +342,9 @@ async function openSwapModal(slotId) {
     swapCandidates = await api("GET", `/api/swap-candidates/${slotId}`);
     document.getElementById("swap-modal").style.display = "flex";
     renderSwapGrid();
+    document.querySelector("#swap-modal .modal-close")?.focus();
   } catch (e) {
-    alert("Fehler: " + e.message);
+    melden("Vorschläge zum Tauschen nicht geladen: " + e.message, "fehler");
   } finally {
     setLoading(false);
   }
@@ -414,8 +365,9 @@ async function doSwap(recipeId) {
     });
     closeSwapModal();
     render();
+    melden("Getauscht.");
   } catch (e) {
-    alert("Fehler: " + e.message);
+    melden("Nicht getauscht: " + e.message, "fehler");
   } finally {
     setLoading(false);
   }
@@ -448,7 +400,7 @@ function renderAdhocBody(tab) {
   if (tab === "recipe") {
     body.innerHTML = `
       <div class="adhoc-search">
-        <input type="text" id="adhoc-recipe-search" placeholder="Rezept suchen..." autocomplete="off">
+        <input type="search" id="adhoc-recipe-search" placeholder="Rezept suchen …" aria-label="Rezept suchen" autocomplete="off">
       </div>
       <div id="adhoc-recipe-results" class="adhoc-results"></div>`;
     const input = document.getElementById("adhoc-recipe-search");
@@ -459,16 +411,16 @@ function renderAdhocBody(tab) {
   } else {
     body.innerHTML = `
       <div class="adhoc-form">
-        <label>Bezeichnung *</label>
-        <input type="text" id="adhoc-label" placeholder="z.B. Doener vom Imbiss">
-        <label>Kalorien (kcal)</label>
-        <input type="number" id="adhoc-kcal" placeholder="0" min="0">
-        <label>Protein (g)</label>
-        <input type="number" id="adhoc-protein" placeholder="0" min="0">
-        <label>Kohlenhydrate (g)</label>
-        <input type="number" id="adhoc-carbs" placeholder="0" min="0">
-        <label>Fett (g)</label>
-        <input type="number" id="adhoc-fat" placeholder="0" min="0">
+        <label for="adhoc-label">Bezeichnung *</label>
+        <input type="text" id="adhoc-label" placeholder="z.B. Döner vom Imbiss">
+        <label for="adhoc-kcal">Kalorien (kcal)</label>
+        <input type="number" id="adhoc-kcal" placeholder="0" min="0" inputmode="decimal">
+        <label for="adhoc-protein">Protein (g)</label>
+        <input type="number" id="adhoc-protein" placeholder="0" min="0" inputmode="decimal">
+        <label for="adhoc-carbs">Kohlenhydrate (g)</label>
+        <input type="number" id="adhoc-carbs" placeholder="0" min="0" inputmode="decimal">
+        <label for="adhoc-fat">Fett (g)</label>
+        <input type="number" id="adhoc-fat" placeholder="0" min="0" inputmode="decimal">
         <button data-action="submit-adhoc-manual" style="margin-top:0.75rem">${icon("plus", 16)} Eintragen</button>
       </div>`;
     const labelInput = document.getElementById("adhoc-label");
@@ -502,7 +454,7 @@ async function searchAdhocRecipes() {
     results.innerHTML = recipes.slice(0, 10).map((r) => {
       const n = r.nutrition_per_portion || r.nutrition || {};
       return `
-        <div class="adhoc-recipe-item" data-action="submit-adhoc-recipe" data-recipe-id="${r.id}">
+        <div class="adhoc-recipe-item" data-action="submit-adhoc-recipe" data-recipe-id="${r.id}" role="button" tabindex="0">
           <strong>${escHtml(r.name)}</strong>
           <span class="meal-macros">${Math.round(n.kcal || 0)} kcal &middot; ${Math.round(n.protein_g || 0)}g P</span>
         </div>`;
@@ -521,8 +473,9 @@ async function submitAdhocRecipe(recipeId) {
     });
     closeAdhocModal();
     render();
+    melden("Eingetragen.");
   } catch (e) {
-    alert("Fehler: " + e.message);
+    melden("Nicht eingetragen: " + e.message, "fehler");
   } finally {
     setLoading(false);
   }
@@ -531,7 +484,7 @@ async function submitAdhocRecipe(recipeId) {
 async function submitAdhocManual() {
   if (loading) return;
   const label = document.getElementById("adhoc-label")?.value?.trim();
-  if (!label) { alert("Bezeichnung erforderlich"); return; }
+  if (!label) { melden("Bitte eine Bezeichnung eingeben, zum Beispiel „Brezel vom Bäcker“.", "fehler"); document.getElementById("adhoc-label")?.focus(); return; }
   const kcal = parseFloat(document.getElementById("adhoc-kcal")?.value) || 0;
   const protein = parseFloat(document.getElementById("adhoc-protein")?.value) || 0;
   const carbs = parseFloat(document.getElementById("adhoc-carbs")?.value) || 0;
@@ -545,8 +498,9 @@ async function submitAdhocManual() {
     });
     closeAdhocModal();
     render();
+    melden("Eingetragen.");
   } catch (e) {
-    alert("Fehler: " + e.message);
+    melden("Nicht eingetragen: " + e.message, "fehler");
   } finally {
     setLoading(false);
   }
@@ -558,8 +512,9 @@ async function deleteAdhocIntake(intakeId) {
   try {
     state = await api("DELETE", `/api/intake/${intakeId}`);
     render();
+    melden("Entfernt.");
   } catch (e) {
-    alert("Fehler: " + e.message);
+    melden("Nicht entfernt: " + e.message, "fehler");
   } finally {
     setLoading(false);
   }
@@ -595,7 +550,8 @@ function renderSwapGrid() {
         : "";
 
       return `
-      <div class="swap-card ${borderClass}" data-swap-recipe-id="${r.id}">
+      <div class="swap-card ${borderClass}" data-swap-recipe-id="${r.id}" role="button" tabindex="0">
+        ${r.bild_url ? `<img class="swap-card-bild" src="${escHtml(r.bild_url)}" alt="" loading="lazy" width="400" height="300">` : ""}
         <div class="swap-card-name">${escHtml(r.name)}</div>
         <div class="swap-card-macros">
           ${icon("flame", 12)} ${Math.round(n.kcal || 0)} kcal &middot;
@@ -680,7 +636,7 @@ function renderCoachTab() {
       <div>
         <div class="coach-kicker">${formatDate(c.date)} · ${escHtml(DAYTYPE_LABELS[c.day_type] || c.day_type || "Tag")}</div>
         <h2>${escHtml(dayStatus.status_label || "Tagesplan")}</h2>
-        <p>${escHtml(dayStatus.message || "Makros, Training und Vorrat sind zusammengefuehrt.")}</p>
+        <p>${escHtml(dayStatus.message || "Makros, Training und Vorrat sind zusammengeführt.")}</p>
       </div>
       <div class="coach-score">
         <span>${Math.round((c.planned_coverage || 0) * 100)}%</span>
@@ -719,7 +675,7 @@ function renderCoachTab() {
 
       <div class="glass-card coach-card coach-wide">
         <h3>Ablaufende Vorräte</h3>
-        ${expiringList || `<p style="color:var(--fg-muted)">Keine kritischen Vorräte in den naechsten 3 Tagen.</p>`}
+        ${expiringList || `<p style="color:var(--fg-muted)">Keine kritischen Vorräte in den nächsten 3 Tagen.</p>`}
       </div>
     </section>`;
 }
@@ -822,9 +778,9 @@ function renderDateNav() {
   const isToday = currentDate === todayStr();
   return `
     <div class="date-nav">
-      <button class="date-nav-btn" data-nav-shift="-1">${icon("chevron-left", 18)}</button>
+      <button class="date-nav-btn" data-nav-shift="-1" aria-label="Vorheriger Tag">${icon("chevron-left", 18)}</button>
       <span class="date-nav-label">${formatDate(currentDate)}</span>
-      <button class="date-nav-btn" data-nav-shift="1">${icon("chevron-right", 18)}</button>
+      <button class="date-nav-btn" data-nav-shift="1" aria-label="Nächster Tag">${icon("chevron-right", 18)}</button>
       ${!isToday ? `<button class="date-nav-today" data-nav-today="1">Heute</button>` : ""}
     </div>`;
 }
@@ -861,7 +817,8 @@ function renderWeekView() {
         .join("");
 
       return `
-        <div class="${cls}" data-nav-date="${isoDate}">
+        <div class="${cls}" data-nav-date="${isoDate}" role="button" tabindex="0"
+          aria-label="${formatWeekday(isoDate)} ${formatShortDate(isoDate)}, ${escHtml(dayTypeLabel.replace("\u00ad", ""))}${hasWarning ? ", Zutaten fehlen" : ""}"${isSelected ? ' aria-current="date"' : ""}>
           <div class="week-day-name">${formatWeekday(isoDate)}</div>
           <div class="week-day-date">${formatShortDate(isoDate)}</div>
           <div class="${dayTypeClass}">${escHtml(dayTypeLabel)}</div>
@@ -998,6 +955,18 @@ function renderSlots() {
 
         const slotStatusClass = s.slot_status ? `slot-${s.slot_status}` : "";
 
+        // Personen (app/services/haushalt.py): fuer wie viele gekocht wird,
+        // seit 2026-11-07 immer waehlbar 1 bis 8 (Besuch, Mitbewohner). Gebucht
+        // wird nur die eigene Portion, Lager und Einkauf rechnen mit allen.
+        const haushalt = state.haushalt_personen || 1;
+        const personen = s.personen || 1;
+        const personenText = (n) => n === 1 ? "nur ich" : (n === haushalt ? `für ${n} (Haushalt)` : `für ${n}`);
+        const personenKnopf = s.status === "eaten"
+          ? `<span class="personen-badge">${personen === 1 ? "nur ich" : "für " + personen}</span>`
+          : `<select class="personen-badge personen-knopf" data-action-change="personen" data-slot-id="${s.id}" title="Für wie viele?" aria-label="Für wie viele Personen">
+               ${[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `<option value="${n}" ${n === personen ? "selected" : ""}>${personenText(n)}</option>`).join("")}
+             </select>`;
+
         // Pin badge
         const pinBadge = s.pinned
           ? `<span class="pin-badge" title="Manuell gewählt">${icon("pin", 12)}</span>`
@@ -1031,8 +1000,15 @@ function renderSlots() {
             goalBadges = `<div class="goal-badges">${badges.join("")}</div>`;
           }
 
+          // Bild links, Text rechts: das Gericht erkennt man schneller am Bild
+          // als am Namen. Der Link fuehrt zur Rezeptseite mit den Zutaten.
+          const bild = s.recipe.bild_url
+            ? `<a class="meal-bild" href="/rezepte/${s.recipe.id}" tabindex="-1" aria-hidden="true"><img src="${escHtml(s.recipe.bild_url)}" alt="" loading="lazy" width="400" height="300"></a>`
+            : "";
           recipeHtml = `
-          <strong>${escHtml(s.recipe.name)}</strong>
+          ${bild}
+          <div class="meal-recipe-text">
+          <strong><a class="meal-name" href="/rezepte/${s.recipe.id}">${escHtml(s.recipe.name)}</a></strong>
           ${goalBadges}
           <span class="meal-macros">
             ${icon("flame", 13)} ${Math.round(n.kcal || 0)} kcal &middot;
@@ -1040,7 +1016,8 @@ function renderSlots() {
             ${Math.round(n.carbs_g || 0)}g K &middot;
             ${Math.round(n.fat_g || 0)}g F
           </span>
-          ${instrHtml}`;
+          ${instrHtml}
+          </div>`;
         }
 
         // Missing ingredients warning
@@ -1060,7 +1037,9 @@ function renderSlots() {
         }
 
         let actions = "";
-        if (s.status !== "eaten") {
+        if (s.status === "eaten" && s.recipe) {
+          actions = renderRueckmeldung(s);
+        } else if (s.status !== "eaten") {
           if (s.slot_status === "replace_recommended") {
             actions = `
             <div class="meal-actions">
@@ -1078,10 +1057,10 @@ function renderSlots() {
         return `
         <div class="meal-card ${eatenClass} ${feasClass} ${slotStatusClass}" data-meal="${mealAttr}">
           <div class="meal-header">
-            <span class="meal-type"><span class="meal-dot" style="background:${dotColor}"></span> ${escHtml(s.slot_label)} ${pinBadge} ${slotBadge}</span>
+            <span class="meal-type"><span class="meal-dot" style="background:${dotColor}"></span> ${escHtml(s.slot_label)} ${personenKnopf} ${pinBadge} ${slotBadge}</span>
             <span class="meal-status ${statusClass}">${statusLabel}</span>
           </div>
-          <div class="meal-recipe">${recipeHtml}</div>
+          <div class="meal-recipe${s.recipe && s.recipe.bild_url ? " mit-bild" : ""}">${recipeHtml}</div>
           ${warningHtml}
           ${actions}
         </div>`;
@@ -1111,7 +1090,7 @@ function renderAdhocIntakes() {
     return `
       <div class="meal-card adhoc-card">
         <div class="meal-header">
-          <span class="meal-type"><span class="meal-dot" style="background:var(--yellow)"></span> Ausserplanmaessig</span>
+          <span class="meal-type"><span class="meal-dot" style="background:var(--yellow)"></span> Außerplanmäßig</span>
         </div>
         <div class="meal-recipe">
           <strong>${escHtml(item.label || "Unbenannt")}</strong>
@@ -1144,7 +1123,7 @@ function renderSupplements() {
         const hintHtml = s.hint ? `<span class="supplement-hint">${escHtml(s.hint)}</span>` : "";
         return `
           <label class="${takenClass}${condClass}" data-supplement-id="${s.id}">
-            <input type="checkbox" ${s.taken_today ? "checked" : ""} data-action="toggle-supplement" data-supplement-id="${s.id}" style="display:none">
+            <input type="checkbox" ${s.taken_today ? "checked" : ""} data-action="toggle-supplement" data-supplement-id="${s.id}">
             <span class="supplement-pill-name">${escHtml(s.name)}</span>
             <span class="supplement-pill-dose">${escHtml(s.dose)}</span>
             ${hintHtml}
@@ -1239,7 +1218,7 @@ function renderStatsTab() {
     const dateLabel = formatShortDate(d.date);
     const weekday = formatWeekday(d.date);
     return `
-      <div class="stats-bar-col" title="${weekday} ${dateLabel}: ${Math.round(d.kcal)} kcal, ${Math.round(d.protein_g)}g P">
+      <div class="stats-bar-col" role="img" aria-label="${weekday} ${dateLabel}: ${Math.round(d.kcal)} kcal, ${Math.round(d.protein_g)} g Protein" title="${weekday} ${dateLabel}: ${Math.round(d.kcal)} kcal, ${Math.round(d.protein_g)}g P">
         <div class="stats-bar" style="height:${hPct}%"></div>
         <div class="stats-bar-label">${weekday}</div>
       </div>`;
@@ -1270,6 +1249,11 @@ function renderStatsTab() {
 // ---------------------------------------------------------------------------
 
 document.addEventListener("change", (e) => {
+  const personenWahl = e.target.closest("[data-action-change='personen']");
+  if (personenWahl) {
+    personenSetzen(Number(personenWahl.dataset.slotId), Number(personenWahl.value));
+    return;
+  }
   const suppToggle = e.target.closest("[data-action='toggle-supplement']");
   if (suppToggle) {
     e.preventDefault();
@@ -1285,6 +1269,8 @@ document.addEventListener("click", (e) => {
     if (action === "replan") replanDay();
     else if (action === "swap") openSwapModal(Number(slotId));
     else if (action === "commit") commitSlot(Number(slotId));
+    else if (action === "personen") personenSetzen(Number(slotId), Number(btn.dataset.personen));
+    else if (action === "rueckmeldung") rueckmeldungSenden(Number(slotId), Number(btn.dataset.recipeId), btn.dataset.wert);
     else if (action === "toggle-supplement") return; // handled by change event
     else if (action === "tab") {
       activeTab = btn.dataset.tab;
@@ -1304,6 +1290,7 @@ document.addEventListener("click", (e) => {
       statsError = null;
       render();
     }
+    else if (action === "reload") loadDashboard(btn.dataset.date || currentDate);
     else if (action === "stats-retry") {
       statsData = null;
       statsError = null;
@@ -1335,9 +1322,20 @@ document.addEventListener("click", (e) => {
     doSwap(Number(swapCard.dataset.swapRecipeId));
     return;
   }
+
+  // Tippen neben das Fenster schliesst es, wie Esc.
+  if (e.target.id === "swap-modal") closeSwapModal();
+  else if (e.target.id === "adhoc-modal") closeAdhocModal();
 });
 
 document.addEventListener("keydown", (e) => {
+  // Karten und Wochentage sind keine <button>, sollen aber mit Enter und
+  // Leertaste gehen wie einer (role="button" + tabindex).
+  if ((e.key === "Enter" || e.key === " ") && e.target.matches?.('[role="button"][tabindex="0"]')) {
+    e.preventDefault();
+    e.target.click();
+    return;
+  }
   if (e.key === "Escape") {
     const swapModal = document.getElementById("swap-modal");
     if (swapModal && swapModal.style.display !== "none") {
@@ -1361,6 +1359,4 @@ document.addEventListener("DOMContentLoaded", () => {
   if (document.getElementById("app")) {
     loadDashboard(todayStr());
   }
-  // Recipe canvases on other pages
-  initRecipeCanvases();
 });

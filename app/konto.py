@@ -40,14 +40,15 @@ PLAN = mechanik.Plan(
     dienst="mealprep",
     schritte=(
         # Kinder zuerst, von innen nach aussen.
+        mechanik.eigene("app_operation", warum="ausgeführte Abgleich-Operationen der App"),
+        mechanik.eigene("vorliebe_urteil", warum="Duell und Rückmeldungen nach dem Essen"),
         mechanik.eigene("intake_item", warum="erfasste Mahlzeiten je Slot"),
         mechanik.eigene("meal_slot", warum="Essensplanung"),
-        mechanik.eigene("shopping_list_line", warum="Zeilen der Einkaufslisten"),
-        mechanik.eigene("shopping_list", warum="Einkaufslisten"),
         mechanik.eigene("shopping_rule", warum="Einkaufsregeln"),
         mechanik.eigene("supplement_log", warum="Einnahmeprotokoll"),
         mechanik.eigene("supplement", warum="Praeparate"),
         mechanik.eigene("recipe_hidden", warum="ausgeblendete Rezepte"),
+        mechanik.eigene("rezept_foto", warum="eigene Fotos zu Rezepten"),
         # Vor `recipe`, weil die Zutatenzeilen daran haengen.
         mechanik.eigene("recipe_ingredient",
                         warum="Zutaten EIGENER Rezepte (Katalog hat owner_sub NULL)"),

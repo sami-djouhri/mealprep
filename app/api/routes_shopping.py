@@ -1,154 +1,61 @@
-"""Shopping list routes."""
+"""Fehlende Zutaten fuer die Einkaufsliste, und der Weg dorthin.
+
+Die gespeicherte Einkaufsliste dieses Dienstes ist seit 2026-11-01 im eigenen
+Dienst ``einkaufsliste`` aufgegangen (Entscheid). Hier bleibt:
+
+* ``GET /api/einkauf/fehlend``: was den geplanten Gerichten der naechsten Tage
+  fehlt, gegen den Lager-Bestand gerechnet, ohne etwas zu speichern. Liest die
+  Einkaufsliste im Namen des Mandanten (signierter X-Saganta-Sub).
+* ``/shopping/current/view``: alte Adresse aus Navigation und Lesezeichen,
+  leitet auf die Einkaufsliste um.
+"""
 
 from datetime import date
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Request
-from fastapi.responses import HTMLResponse
-from fastapi.templating import Jinja2Templates
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.db import get_db
-from app.schemas import (
-    EinkaufAbhaken,
-    EinkaufAbhakenAntwort,
-    ShoppingLineOut,
-    ShoppingListOut,
-)
+from app.models import Ingredient
+from app.services.lager_adapter import LagerUnavailable
 from app.services.shopping import ShoppingService
 
-router = APIRouter(prefix="/shopping", tags=["shopping"])
-templates = Jinja2Templates(directory="app/templates")
+router = APIRouter(tags=["shopping"])
 
 
-@router.post("/generate", response_model=ShoppingListOut)
-def generate_shopping(days: int = Query(3, ge=1, le=90), db: Session = Depends(get_db)):
-    svc = ShoppingService(db)
-    sl = svc.generate_for_window(date.today(), days)
-    return _list_out(sl, db, svc)
-
-
-@router.get("/current", response_model=ShoppingListOut | None)
-def get_current_json(db: Session = Depends(get_db)):
-    svc = ShoppingService(db)
-    sl = svc.get_current()
-    if not sl:
-        return None
-    return _list_out(sl, db, svc)
-
-
-@router.post("/lines/{line_id}/gekauft", response_model=EinkaufAbhakenAntwort)
-def zeile_abhaken(
-    line_id: int,
-    body: EinkaufAbhaken | None = None,
-    db: Session = Depends(get_db),
-):
-    """Eine Zeile als gekauft markieren und in den Lager-Bestand buchen.
-
-    Hier schliesst sich der Kreis: bis 2026-09-13 buchte mealprep beim Kochen
-    ab und nie wieder auf, der rechnerische Bestand lief gegen null.
-    """
-    body = body or EinkaufAbhaken()
-    svc = ShoppingService(db)
-    line = svc.abhaken(
-        line_id,
-        menge=body.menge,
-        mhd=body.mhd.isoformat() if body.mhd else None,
-        ort=body.ort,
-    )
-    zutat = line.ingredient
-    return EinkaufAbhakenAntwort(
-        line_id=line.id,
-        ingredient_name=zutat.name_canonical if zutat else "",
-        gekaufte_menge=line.gekaufte_menge,
-        unit=line.unit,
-        gekauft_am=line.gekauft_am,
-        lager_stock_entry_id=line.lager_stock_entry_id,
-    )
-
-
-@router.delete("/lines/{line_id}/gekauft", response_model=EinkaufAbhakenAntwort)
-def zeile_haken_zuruecknehmen(line_id: int, db: Session = Depends(get_db)):
-    """Haken zuruecknehmen und den erzeugten Bestandseintrag entfernen."""
-    svc = ShoppingService(db)
-    line = svc.haken_zuruecknehmen(line_id)
-    zutat = line.ingredient
-    return EinkaufAbhakenAntwort(
-        line_id=line.id,
-        ingredient_name=zutat.name_canonical if zutat else "",
-        gekaufte_menge=None,
-        unit=line.unit,
-        gekauft_am=None,
-        lager_stock_entry_id=None,
-    )
-
-
-@router.get("/current/view", response_class=HTMLResponse)
-def shopping_view(request: Request, db: Session = Depends(get_db)):
-    svc = ShoppingService(db)
-    sl = svc.get_current()
-    lines: list[dict] = []
-    offen = 0
-    unverknuepft = 0
-    bestand_unbekannt = False
-    if sl:
-        try:
-            strategic_map = svc.compute_strategic_info(date.today(), days_ahead=3)
-        except Exception:
-            strategic_map = {}
-
-        for z in svc.zeilen_mit_restbedarf(sl):
-            z = dict(z)
-            z["name"] = z["ingredient_name"] or f"#{z['ingredient_id']}"
-            z["reasons"] = z["reason_codes"]
-            z["packs"] = z["suggested_packs"]
-            z["strategic"] = strategic_map.get(z["ingredient_id"])
-            lines.append(z)
-            if z["gekauft_am"] is None and z["noch_noetig"] > 0:
-                offen += 1
-            if not z["verknuepft"]:
-                unverknuepft += 1
-            bestand_unbekannt = bestand_unbekannt or z["bestand_unbekannt"]
-
-    return templates.TemplateResponse(request, "shopping.html", {
-        "request": request,
-        "shopping": sl,
-        "lines": lines,
-        "offen": offen,
-        "unverknuepft": unverknuepft,
-        "bestand_unbekannt": bestand_unbekannt,
-        "active_nav": "shopping",
-    })
-
-
-def _list_out(sl, db: Session, svc: ShoppingService | None = None) -> ShoppingListOut:
-    svc = svc or ShoppingService(db)
+@router.get("/api/einkauf/fehlend")
+def fehlende_zutaten(tage: int = Query(7, ge=1, le=30),
+                     nur_gewaehlt: Annotated[bool, Query()] = False,
+                     db: Session = Depends(get_db)):
+    """``nur_gewaehlt``: nur festgesteckte Gerichte, nicht der Nachtplan.
+    Die Antwort nennt den Schalter, damit der Aufrufer sieht, dass er galt."""
+    heute = date.today()
     try:
-        strategic_map = svc.compute_strategic_info(date.today(), days_ahead=3)
-    except Exception:
-        strategic_map = {}
+        zeilen = ShoppingService(db).fehlende_zutaten(heute, tage, nur_gewaehlt)
+    except LagerUnavailable as exc:
+        # 503 statt einer Liste aus unbekanntem Bestand: die Einkaufsliste
+        # behaelt dann ihren letzten Stand, statt alles als fehlend zu zeigen.
+        raise HTTPException(503, str(exc)) from exc
+    zutaten = []
+    for z in zeilen:
+        zutat = db.get(Ingredient, z["ingredient_id"])
+        zutaten.append({
+            "zutat_id": z["ingredient_id"],
+            "name": zutat.name_canonical if zutat else f"Zutat {z['ingredient_id']}",
+            "menge": z["needed_amount"],
+            "einheit": z["unit"],
+            "lager_product_id": z.get("lager_product_id"),
+            "gerichte": z.get("gerichte", []),
+            "gerichte_tage": z.get("gerichte_tage", {}),
+            "gruende": z["reason_codes"],
+        })
+    return {"tage": tage, "von": heute.isoformat(), "nur_gewaehlt": nur_gewaehlt,
+            "zutaten": zutaten}
 
-    lines = [
-        ShoppingLineOut(
-            id=z["id"],
-            ingredient_id=z["ingredient_id"],
-            ingredient_name=z["ingredient_name"],
-            needed_amount=z["geplant"],
-            bedarf_brutto=z["bedarf_brutto"],
-            noch_noetig=z["noch_noetig"],
-            unit=z["unit"],
-            suggested_packs=z["suggested_packs"],
-            reason_codes=z["reason_codes"],
-            strategic_info=strategic_map.get(z["ingredient_id"]),
-            gekauft_am=z["gekauft_am"],
-            gekaufte_menge=z["gekaufte_menge"],
-            verknuepft=z["verknuepft"],
-            bestand_unbekannt=z["bestand_unbekannt"],
-        )
-        for z in svc.zeilen_mit_restbedarf(sl)
-    ]
-    return ShoppingListOut(
-        id=sl.id,
-        created_at=sl.created_at,
-        status=sl.status,
-        lines=lines,
-    )
+
+@router.get("/shopping/current/view", include_in_schema=False)
+def zur_einkaufsliste():
+    return RedirectResponse(settings.EINKAUFSLISTE_URL, status_code=302)

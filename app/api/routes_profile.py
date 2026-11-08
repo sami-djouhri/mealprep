@@ -57,7 +57,7 @@ def get_targets(
     tag: date | None = Query(
         default=None,
         description=(
-            "Tagesbezogene Ziele fuer dieses Datum. Ohne Angabe das statische "
+            "Tagesbezogene Ziele für dieses Datum. Ohne Angabe das statische "
             "Ziel wie bisher (fitness wird dann nicht gefragt)."
         ),
     ),
@@ -122,9 +122,8 @@ def _profile_out(p) -> UserProfileOut:
         body_fat_pct=p.body_fat_pct,
         activity_level=p.activity_level,
         waist_cm=p.waist_cm,
-        allergies=p.allergies,
-        intolerances=p.intolerances,
         target_weight_kg=p.target_weight_kg,
         kcal_target_override=p.kcal_target_override,
         excluded_ingredient_ids=p.excluded_ingredient_ids,
+        fehlende_geraete=p.fehlende_geraete,
     )

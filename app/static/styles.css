@@ -1,5 +1,18 @@
-/* MealPrep: Tagesplanung hinter Milchglas.
+/* MealPrep in der Nachtstudie.
  * ============================================================================
+ *
+ * SEIT 2026-11-02 (Entscheid "Apps vereinheitlichen", Plan Stufe 1.3):
+ * MealPrep traegt die Nachtstudie wie die ganze Saganta-Familie. Grund,
+ * Flaechen, Schrift und Messing kommen aus `nachtstudie.css` (erzeugt von
+ * saganta/scripts/nachtstudie-erzeugen.py, nie von Hand aendern); die
+ * Variablen unten zeigen nur noch darauf. Der Kopf kommt aus
+ * `saganta-kopf.js`. Nur dunkel, kein `prefers-color-scheme` mehr, Inter
+ * statt Outfit.
+ * GEBLIEBEN sind die Farben, die etwas BEDEUTEN: je Mahlzeitart, je
+ * Tagestyp, je Naehrstofflage. Das alte Indigo ("Milchglas") lebt nur noch
+ * im Strichband des Kopfs weiter (Signatur im App-Katalog).
+ *
+ * Was bis dahin galt, steht unten als Geschichte:
  *
  * WAS GEBLIEBEN IST
  * Das Bild dieses Dienstes war schon durchgearbeitet und bleibt es: tiefes
@@ -47,27 +60,32 @@
  *   python3 interne Notiz app/static app/templates
  */
 
+@import url('nachtstudie.css');
 @import url('schriften.css');
 
 :root {
   /* ---- Nacht (Vorgabe) ---- */
-  --bg-start: #0f0c29;
-  --bg-mid: #1a1a3e;
-  --bg-end: #24243e;
-  --fg: #e8e6f0;          /* 13.49:1 auf --bg-mid */
-  --fg-muted: #9994b8;    /*  5.77:1 */
-  --fg-subtle: #9590b2;   /*  4.95 bis 6.25:1, war #7a7594 mit 3.81:1 */
+  /* Grund und Schrift aus der Nachtstudie. Der Verlauf ist weg: drei gleiche
+     Werte, damit die Stellen, die ihn noch nennen, ruhig bleiben. */
+  --bg-start: var(--saganta-surface);
+  --bg-mid: var(--saganta-surface);
+  --bg-end: var(--saganta-surface);
+  --fg: var(--saganta-text);
+  --fg-muted: var(--saganta-muted);
+  --fg-subtle: var(--saganta-text-dim);
 
   /* Zwei Toene, zwei Aufgaben. --accent traegt weisse Schrift (4.95:1),
      --accent-text steht als Schrift auf dem Glas (4.85 bis 6.13:1). Der eine
      Ton, der vorher beides war, konnte nur eines davon. */
-  --accent: #7354ef;
-  --accent-text: #9b7dff;
-  --accent-light: #9b7dff;
-  --accent-glow: rgba(115, 84, 239, 0.35);
+  --accent: var(--saganta-akzent);
+  --accent-text: var(--saganta-akzent);
+  --accent-light: var(--saganta-akzent-stark);
+  --accent-glow: rgb(var(--saganta-akzent-rgb) / 0.35);
+  /* Schrift AUF der Messingflaeche: dunkel, nicht weiss (Messing ist hell). */
+  --auf-akzent: var(--saganta-auf-messing);
 
   /* Kanaele fuer Glas und Schatten. Siehe die Falle im Kopf. */
-  --glas: 255, 255, 255;
+  --glas: 243, 237, 226;  /* --saganta-text als Kanal, warm statt Weiss */
   --tiefe: 0, 0, 0;
 
   --glass-bg: rgba(var(--glas), 0.07);
@@ -98,7 +116,7 @@
      im hellen Modus waere ein Hauch des NACHT-Gruens auf Papier gelandet.
      Wie --glas und --tiefe stehen sie ohne Klammern da und gehoeren in ein
      rgba(var(--x), 0.18). */
-  --akzent-k: 124, 92, 252;
+  --akzent-k: 221, 156, 63;
   --gruen-k: 52, 211, 153;
   --gelb-k: 251, 191, 36;
   --rot-k: 248, 113, 113;
@@ -107,9 +125,9 @@
   --fruehstueck-k: 245, 158, 66;
   --mitnahme-k: 245, 158, 11;
   --abend-k: 167, 139, 250;
-  --grund-k: 15, 12, 41;
+  --grund-k: 22, 19, 15;
 
-  --schrift: 'Outfit', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --schrift: var(--saganta-schrift);
 
   --radius-sm: 8px;
   --radius-md: 12px;
@@ -122,61 +140,6 @@
   --transition-fast: 0.15s cubic-bezier(0.4, 0, 0.2, 1);
   --transition-normal: 0.25s cubic-bezier(0.4, 0, 0.2, 1);
   --transition-slow: 0.4s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-@media (prefers-color-scheme: light) {
-  :root {
-    /* ---- Tag ----
-       Derselbe Dienst am Fenster: aus dem Indigo-Verlauf wird ein sehr helles
-       Lila-Papier, und das Milchglas wird zu einem duennen dunklen Schleier
-       darauf. Kein Wert ist gespiegelt. */
-    --bg-start: #f3f1fa;
-    --bg-mid: #ebe8f6;
-    --bg-end: #e4e0f2;
-    --fg: #26233a;          /* 12.58:1 auf --bg-mid */
-    --fg-muted: #575279;    /*  6.03:1 */
-    --fg-subtle: #64608a;   /*  4.86 bis 5.24:1 */
-
-    --accent: #5b3fd4;      /* Flaeche: Weiss darauf 6.76:1 */
-    --accent-text: #5b3fd4; /* Schrift: 5.60 bis 6.04:1 */
-    --accent-light: #4a32b8;
-    --accent-glow: rgba(91, 63, 212, 0.22);
-
-    /* Der Schleier ist dunkel und duenn statt hell. Dieselben 70 Stellen. */
-    --glas: 40, 34, 70;
-    --tiefe: 40, 34, 70;
-
-    --glass-bg: rgba(var(--glas), 0.045);
-    --glass-border: rgba(var(--glas), 0.13);
-    --glass-hover: rgba(var(--glas), 0.085);
-
-    --green: #036b4e;
-    --yellow: #854d0e;
-    --red: #b91c1c;
-
-    --meal-breakfast: #9a4404;
-    --meal-lunch: #036b4e;
-    --meal-dinner: #6d28d9;
-    --meal-snack: #0369a1;
-    --meal-packed: #854d0e;
-
-    --status-neutral: #1d4ed8;
-    --schule: #0369a1;
-
-    --akzent-k: 91, 63, 212;
-    --gruen-k: 3, 107, 78;
-    --gelb-k: 133, 77, 14;
-    --rot-k: 185, 28, 28;
-    --blau-k: 29, 78, 216;
-    --schule-k: 3, 105, 161;
-    --fruehstueck-k: 154, 68, 4;
-    --mitnahme-k: 133, 77, 14;
-    --abend-k: 109, 40, 217;
-    --grund-k: 243, 241, 250;
-
-    --shadow: 0 8px 32px rgba(var(--tiefe), 0.10);
-    --shadow-elevated: 0 12px 48px rgba(var(--tiefe), 0.16);
-  }
 }
 
 /* ================================================================
@@ -244,8 +207,7 @@ html {
 
 body {
   font-family: var(--schrift);
-  background: linear-gradient(135deg, var(--bg-start), var(--bg-mid), var(--bg-end));
-  background-attachment: fixed;
+  background: var(--bg-mid);
   color: var(--fg);
   min-height: 100vh;
   line-height: 1.6;
@@ -339,30 +301,13 @@ main {
   gap: 1.5rem;
   padding: 0.75rem 1.25rem;
   max-width: 860px;
-  margin: 0 auto 1.5rem;
+  margin: 1rem auto 1.5rem;
   background: linear-gradient(135deg, rgba(var(--glas), 0.08), rgba(var(--glas), 0.05));
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   border: 1px solid var(--glass-border);
   border-radius: var(--radius-md);
   box-shadow: 0 4px 20px rgba(var(--tiefe), 0.15);
-}
-
-.top-nav .nav-brand {
-  font-weight: 700;
-  font-size: 1.1rem;
-  color: var(--fg);
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  text-decoration: none;
-  margin-right: auto;
-}
-
-.top-nav .nav-brand svg {
-  width: 22px;
-  height: 22px;
-  color: var(--accent-text);
 }
 
 .top-nav a {
@@ -428,11 +373,17 @@ main {
   flex-direction: column;
   align-items: center;
   gap: 0.2rem;
-  font-size: 0.65rem;
+  font-size: 0.75rem;
   font-weight: 500;
   color: var(--fg-muted);
   text-decoration: none;
-  padding: 0.4rem 0.75rem;
+  /* Sechs Ziele auf 390 px: gleich breit statt fester Polster, sonst laeuft
+     die Leiste bei 12 px Schrift ueber. */
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: var(--ziel);
+  justify-content: center;
+  padding: 0.4rem 0.15rem;
   border-radius: var(--radius-sm);
   transition: color var(--transition-fast), transform var(--transition-fast);
 }
@@ -503,7 +454,7 @@ main {
 
 button, .btn {
   background: var(--accent);
-  color: #fff;
+  color: var(--auf-akzent);
   border: none;
   padding: 0.55rem 1.15rem;
   border-radius: var(--radius-sm);
@@ -563,7 +514,7 @@ button:focus-visible, .btn:focus-visible {
 
 .btn-danger {
   background: rgba(var(--rot-k), 0.15);
-  color: var(--red);
+  color: var(--saganta-fehler);  /* --red stand auf der getoenten Flaeche bei 4,2:1 */
   border: 1px solid rgba(var(--rot-k), 0.3);
   padding: 0.45rem 0.8rem;
   border-radius: var(--radius-sm);
@@ -687,6 +638,7 @@ th {
 .filter-chip {
   display: inline-flex;
   align-items: center;
+  gap: 0.35rem;
   padding: 0.3rem 0.7rem;
   border-radius: 20px;
   font-size: 0.78rem;
@@ -745,13 +697,6 @@ th {
   text-decoration: none;
 }
 
-.recipe-card canvas {
-  width: 100%;
-  height: 160px;
-  display: block;
-  object-fit: cover;
-}
-
 .recipe-card-body {
   padding: 1.1rem 1.15rem;
 }
@@ -793,7 +738,7 @@ th {
 .tag-list .badge {
   background: rgba(var(--glas), 0.06);
   color: var(--fg-muted);
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 500;
   padding: 0.18rem 0.55rem;
   border-radius: 12px;
@@ -838,7 +783,7 @@ th {
 }
 
 .nutrition-grid .item .label {
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   color: var(--fg-muted);
   margin-top: 0.15rem;
 }
@@ -959,6 +904,7 @@ form input[type="checkbox"]:hover {
 .ingredient-row .field-amount { flex: 1; min-width: 70px; }
 .ingredient-row .field-unit { flex: 1; min-width: 70px; }
 .ingredient-row .field-opt { flex: 0; min-width: 60px; align-items: center; }
+.ingredient-row .field .opt-ziel { margin: 0; min-height: var(--ziel); min-width: var(--ziel); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
 
 /* ================================================================
    PROGRESS BARS (Nutrition tracking)
@@ -1250,7 +1196,7 @@ form input[type="checkbox"]:hover {
 .commit-form { display: inline; }
 
 .reason-badge {
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   color: var(--fg-muted);
   font-style: italic;
 }
@@ -1365,7 +1311,7 @@ form input[type="checkbox"]:hover {
 
 .date-nav-today {
   background: var(--accent);
-  color: #fff;
+  color: var(--auf-akzent);
   border: none;
   padding: 0.4rem 0.8rem;
   border-radius: var(--radius-sm);
@@ -1566,7 +1512,7 @@ form input[type="checkbox"]:hover {
   align-items: center;
   padding: 0.15rem 0.45rem;
   border-radius: 10px;
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   font-weight: 600;
   letter-spacing: 0.02em;
 }
@@ -1612,7 +1558,7 @@ form input[type="checkbox"]:hover {
    ================================================================ */
 
 .slot-badge {
-  font-size: 0.65rem;
+  font-size: 0.75rem;
   font-weight: 600;
   padding: 0.12rem 0.4rem;
   border-radius: 8px;
@@ -1730,7 +1676,7 @@ form input[type="checkbox"]:hover {
    ================================================================ */
 
 .progress-bar-fill.supports {
-  background: linear-gradient(90deg, var(--accent), #9b7dff);
+  background: linear-gradient(90deg, var(--accent), var(--accent-light));
 }
 
 .progress-bar-fill.attention {
@@ -1795,12 +1741,12 @@ form input[type="checkbox"]:hover {
 }
 
 .supplement-pill-dose {
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   color: var(--fg-muted);
 }
 
 .supplement-pill .supplement-hint {
-  font-size: 0.68rem;
+  font-size: 0.75rem;
   color: var(--yellow);
   display: none;
 }
@@ -1902,6 +1848,32 @@ form input[type="checkbox"]:hover {
   border: 1px solid rgba(var(--blau-k), 0.25);
 }
 
+.phase-widerspruch {
+  background: rgba(var(--gelb-k), 0.1);
+  border: 1px solid rgba(var(--gelb-k), 0.3);
+  border-radius: var(--radius-md);
+  padding: 0.6rem 0.8rem;
+  margin: 0 auto 0.9rem;
+  max-width: 34rem;
+  font-size: 0.85rem;
+  color: var(--fg);
+  text-align: left;
+}
+
+.phasen-schalter {
+  display: flex;
+  gap: 0.5rem;
+  justify-content: center;
+  flex-wrap: wrap;
+  margin-bottom: 0.4rem;
+}
+
+.phasen-quelle {
+  font-size: 0.78rem;
+  color: var(--fg-muted);
+  margin-bottom: 0.9rem;
+}
+
 .goal-statement {
   font-size: 1.1rem;
   font-weight: 500;
@@ -1922,7 +1894,7 @@ form input[type="checkbox"]:hover {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 0.68rem;
+  font-size: 0.75rem;
   font-weight: 600;
   color: #fff;
   min-width: 30px;
@@ -1964,7 +1936,7 @@ form input[type="checkbox"]:hover {
   align-items: center;
   padding: 0.15rem 0.5rem;
   border-radius: 10px;
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 700;
   margin-right: 0.35rem;
 }
@@ -2049,7 +2021,7 @@ form input[type="checkbox"]:hover {
 }
 
 .reason-badge {
-  font-size: 0.68rem;
+  font-size: 0.75rem;
   font-weight: 600;
   padding: 0.1rem 0.4rem;
   border-radius: 8px;
@@ -2373,12 +2345,12 @@ form input[type="checkbox"]:hover {
 
 .swap-score-bar-fill {
   height: 100%;
-  background: linear-gradient(90deg, var(--accent), #9b7dff);
+  background: linear-gradient(90deg, var(--accent), var(--accent-light));
   border-radius: 4px;
 }
 
 .swap-missing {
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   color: var(--red);
   font-weight: 500;
   margin-bottom: 0.3rem;
@@ -2393,25 +2365,9 @@ form input[type="checkbox"]:hover {
 .swap-card-tags .badge {
   background: rgba(var(--glas), 0.06);
   color: var(--fg-muted);
-  font-size: 0.68rem;
+  font-size: 0.75rem;
   padding: 0.1rem 0.4rem;
   border-radius: 8px;
-}
-
-/* ================================================================
-   RECIPE DETAIL: HERO CANVAS
-   ================================================================ */
-
-.recipe-hero {
-  border-radius: var(--radius-md);
-  overflow: hidden;
-  margin-bottom: 1.25rem;
-}
-
-.recipe-hero canvas {
-  width: 100%;
-  height: 220px;
-  display: block;
 }
 
 /* ================================================================
@@ -2606,13 +2562,13 @@ pre { font-size: 0.8rem; overflow-x: auto; color: var(--fg-muted); }
 }
 
 .week-day-date {
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   color: var(--fg-muted);
   margin-bottom: 0.25rem;
 }
 
 .week-daytype {
-  font-size: 0.62rem;
+  font-size: 0.75rem;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.03em;
@@ -2629,7 +2585,7 @@ pre { font-size: 0.8rem; overflow-x: auto; color: var(--fg-muted); }
 .week-daytype-urlaub { color: var(--green); background: rgba(var(--gruen-k), 0.15); }
 .week-daytype-feiertag { color: var(--yellow); background: rgba(var(--gelb-k), 0.15); }
 .week-daytype-krank { color: var(--red); background: rgba(var(--rot-k), 0.15); }
-.week-daytype-wochenende { color: var(--fg-muted); background: rgba(var(--glas), 0.05); }
+.week-daytype-wochenende { color: var(--fg); background: rgba(var(--glas), 0.05); }
 
 .week-dots {
   display: flex;
@@ -2798,7 +2754,7 @@ pre { font-size: 0.8rem; overflow-x: auto; color: var(--fg-muted); }
 
 .coach-score small {
   color: var(--fg-muted);
-  font-size: 0.72rem;
+  font-size: 0.75rem;
 }
 
 .coach-grid {
@@ -2996,7 +2952,7 @@ pre { font-size: 0.8rem; overflow-x: auto; color: var(--fg-muted); }
 }
 
 .stats-period-toggle button {
-  flex: 0;
+  flex: 0 0 auto;  /* war `0`: schrumpfte auf das laengste Wort, "7 Tage" brach in zwei Zeilen */
   padding: 0.4rem 0.85rem;
   border-radius: var(--radius-sm);
   background: rgba(var(--glas), 0.06);
@@ -3065,14 +3021,14 @@ pre { font-size: 0.8rem; overflow-x: auto; color: var(--fg-muted); }
 .stats-bar {
   width: 100%;
   max-width: 36px;
-  background: linear-gradient(180deg, var(--accent), #9b7dff);
+  background: linear-gradient(180deg, var(--accent), var(--accent-light));
   border-radius: 4px 4px 0 0;
   min-height: 2px;
   transition: height 0.3s ease;
 }
 
 .stats-bar-label {
-  font-size: 0.65rem;
+  font-size: 0.75rem;
   color: var(--fg-muted);
   margin-top: 0.3rem;
   text-align: center;
@@ -3147,14 +3103,14 @@ pre { font-size: 0.8rem; overflow-x: auto; color: var(--fg-muted); }
    ================================================================ */
 
 .supplement-hint {
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   color: var(--yellow);
   display: block;
   margin-top: 0.15rem;
 }
 
 .supplement-cond-badge {
-  font-size: 0.65rem;
+  font-size: 0.75rem;
   color: var(--fg-muted);
   background: rgba(var(--glas), 0.06);
   padding: 0.1rem 0.35rem;
@@ -3193,6 +3149,10 @@ pre { font-size: 0.8rem; overflow-x: auto; color: var(--fg-muted); }
 
   h1 { font-size: 1.35rem; }
 
+  /* Der Saganta-Kopf traegt unten nur sein Strichband; ohne Luft stiess die
+     Ueberschrift daran (Probe 390 px, 2026-11-04). */
+  main { padding-top: 1rem; }
+
   .glass-card {
     padding: 1.1rem;
   }
@@ -3230,17 +3190,20 @@ pre { font-size: 0.8rem; overflow-x: auto; color: var(--fg-muted); }
     padding: 0.35rem 0.2rem;
   }
 
-  .week-day-name { font-size: 0.72rem; }
-  .week-day-date { font-size: 0.62rem; }
-  .week-daytype { font-size: 0.55rem; }
+  /* 12 px Mindestschrift auch hier (Probe 2026-11-08: 8,8 px). Ohne
+     Versalien und Sperrung passen die Tagestypen in die Spalte; Feiertag
+     bricht an seinem weichen Trennstrich. */
+  .week-day-name { font-size: 0.75rem; }
+  .week-day-date { font-size: 0.75rem; }
+  .week-daytype {
+    font-size: 0.75rem; text-transform: none; letter-spacing: 0;
+    padding: 0.1rem 0.15rem; max-width: 100%;
+  }
 
   .date-nav-label {
     font-size: 1rem;
     min-width: 100px;
   }
-
-  .recipe-card canvas { height: 130px; }
-  .recipe-hero canvas { height: 170px; }
 
   .modal-content {
     padding: 1.25rem;
@@ -3318,7 +3281,7 @@ pre { font-size: 0.8rem; overflow-x: auto; color: var(--fg-muted); }
 }
 
 .week-plan-today-badge {
-  font-size: 0.68rem;
+  font-size: 0.75rem;
   font-weight: 600;
   padding: 0.1rem 0.45rem;
   border-radius: 10px;
@@ -3427,70 +3390,402 @@ pre { font-size: 0.8rem; overflow-x: auto; color: var(--fg-muted); }
   font-weight: 500;
 }
 
-/* ================================================================
-   ALLERGEN BADGES
-   ================================================================ */
-
-.allergen-badges {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem;
-  margin: 0.3rem 0;
-}
-
-.allergen-badge {
-  display: inline-block;
-  font-size: 0.68rem;
-  font-weight: 600;
-  padding: 0.12rem 0.45rem;
-  border-radius: 10px;
-  background: rgba(var(--rot-k), 0.18);
-  color: var(--red);
-  border: 1px solid rgba(var(--rot-k), 0.3);
-  text-transform: capitalize;
-  letter-spacing: 0.01em;
-}
-
-.allergen-badge-sm {
-  font-size: 0.6rem;
-  padding: 0.08rem 0.35rem;
-}
-
-/* ================================================================
-   ALLERGEN CHECKBOX GRID (Profile / Ingredient edit)
-   ================================================================ */
-
-.allergen-checkbox-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 0.4rem;
-}
-
-.allergen-check-label {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  font-size: 0.85rem;
-  color: var(--fg);
-  cursor: pointer;
-  padding: 0.3rem 0.5rem;
-  border-radius: var(--radius-sm);
-  border: 1px solid transparent;
-  transition: background 0.15s, border-color 0.15s;
-}
-
-.allergen-check-label:hover {
-  background: rgba(var(--glas), 0.05);
-}
-
-.allergen-check-label input[type="checkbox"] {
-  width: 16px;
-  height: 16px;
-  accent-color: var(--accent-text);
-  cursor: pointer;
-}
-
-.allergen-check-label input[type="checkbox"]:checked + span {
+/* Nach dem Essen: "öfter / passt / seltener" */
+.rueckmeldung-frage { color: var(--fg-muted); font-size: 0.82rem; margin-right: 0.25rem; }
+.rueckmeldung-knopf { padding: 0.35rem 0.7rem; font-size: 0.82rem; }
+.rueckmeldung-knopf.aktiv {
+  background: rgba(var(--akzent-k), 0.18);
+  border-color: rgba(var(--akzent-k), 0.45);
   color: var(--accent-text);
-  font-weight: 500;
+}
+
+/* Personen je Mahlzeit (Haushalt) */
+.personen-badge {
+  display: inline-block; font-size: 0.75rem; padding: 0.1rem 0.45rem; margin-left: 0.25rem;
+  border-radius: 999px; border: 1px solid var(--glass-border); color: var(--fg-muted);
+  background: transparent; font-weight: 500; vertical-align: middle;
+}
+.personen-knopf { cursor: pointer; }
+.personen-knopf:hover { color: var(--fg); border-color: var(--accent); }
+
+
+/* ================================================================
+   BILDER, REZEPTKACHELN, REZEPTSEITE, DUELL (2026-11-04)
+   ================================================================
+ * Auftrag "verbessere design von mealprep" + "Rezepte brauchen Bilder".
+ * Jedes Rezept hat jetzt ein Bild (eigenes Foto, Vault-Bild oder Sinnbild,
+ * app/services/bilder.py), die Adresse liefert immer eins. Damit entfaellt
+ * das gezeichnete Canvas-Muster, das jede Karte bisher 160 px hoch fuellte,
+ * ohne etwas ueber das Gericht zu sagen.
+ *
+ * Zahlen stehen in gleich breiten Ziffern (tabular-nums), weil man kcal und
+ * Protein zwischen Kacheln vergleicht. Bilder immer 4:3, damit das Raster
+ * ruhig bleibt, egal was Kochwiki oder das Handy liefert.
+ */
+
+main.breit { max-width: 1120px; }
+
+.rezept-raster {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 1rem;
+}
+
+.rezept-kachel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  background: var(--saganta-surface-2);
+  border: 1px solid var(--saganta-border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  transition: border-color var(--transition-fast), transform var(--transition-fast);
+}
+.rezept-kachel:hover { border-color: var(--saganta-border-stark); transform: translateY(-2px); }
+.rezept-kachel:focus-within { border-color: var(--saganta-focus); }
+.rezept-kachel.ist-aus { opacity: 0.6; }
+
+.rezept-kachel-bild { display: block; position: relative; aspect-ratio: 4 / 3; background: var(--saganta-surface-sunken); }
+.rezept-kachel-bild img,
+.rezept-bild img,
+.duell-bild img {
+  width: 100%; height: 100%; display: block; object-fit: cover;
+}
+
+.rezept-passt {
+  position: absolute; left: 0.6rem; bottom: 0.6rem;
+  padding: 0.15rem 0.5rem; border-radius: 999px;
+  font-size: 0.75rem; font-weight: 600; font-variant-numeric: tabular-nums;
+  background: rgb(var(--saganta-surface-rgb) / 0.85); color: var(--saganta-text);
+  border: 1px solid var(--saganta-border-stark);
+}
+.rezept-passt.hoch { color: var(--saganta-erfolg); }
+.rezept-passt.tief { color: var(--saganta-muted); }
+
+.rezept-kachel-text { padding: 0.8rem 0.9rem 0.9rem; display: flex; flex-direction: column; gap: 0.3rem; }
+.rezept-kachel h3 { margin: 0; font-size: 1rem; line-height: 1.3; padding-right: 1.6rem; }
+.rezept-kachel h3 a { color: var(--saganta-text); }
+.rezept-kachel h3 a::after { content: ""; position: absolute; inset: 0; }  /* ganze Kachel klickbar */
+.rezept-kachel h3 a:hover { text-decoration: none; }
+
+.rezept-zahlen {
+  display: flex; flex-wrap: wrap; gap: 0.2rem 0.75rem; margin: 0;
+  font-size: 0.8rem; color: var(--saganta-muted); font-variant-numeric: tabular-nums;
+}
+.rezept-zahlen b { color: var(--saganta-text); font-weight: 600; }
+.rezept-tags { margin: 0; font-size: 0.75rem; color: var(--saganta-text-dim); }
+.rezept-hinweis { margin: 0; font-size: 0.75rem; color: var(--saganta-warnung); }
+
+.rezept-aus-knopf {
+  position: absolute; z-index: 1; top: calc(75% * 0 + 0.5rem); right: 0.5rem;
+  width: 2rem; height: 2rem; display: grid; place-items: center;
+  border-radius: 999px; border: 1px solid var(--saganta-border-stark);
+  background: rgb(var(--saganta-surface-rgb) / 0.8); color: var(--saganta-text);
+  cursor: pointer; opacity: 0; transition: opacity var(--transition-fast);
+}
+.rezept-kachel:hover .rezept-aus-knopf,
+.rezept-aus-knopf:focus-visible,
+.rezept-kachel.ist-aus .rezept-aus-knopf { opacity: 1; }
+@media (hover: none) { .rezept-aus-knopf { opacity: 1; } }
+
+/* ---- Rezeptseite ---- */
+
+.rezept-kopf {
+  display: grid; gap: 1.25rem 1.75rem; align-items: start;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  margin-bottom: 1.5rem;
+}
+.rezept-bild { margin: 0; }
+.rezept-bild img {
+  aspect-ratio: 4 / 3; height: auto; border-radius: var(--radius-md);
+  background: var(--saganta-surface-sunken); border: 1px solid var(--saganta-border);
+}
+.rezept-bild figcaption { margin-top: 0.35rem; font-size: 0.75rem; color: var(--saganta-text-dim); }
+.rezept-kopf h1 { margin: 0.1rem 0 1rem; font-size: 1.9rem; }
+
+.rezept-leiste {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr));
+  margin: 0; border: 1px solid var(--saganta-border); border-radius: var(--radius-md);
+  background: var(--saganta-surface-2); overflow: hidden;
+}
+.rezept-leiste > div { padding: 0.6rem 0.7rem; border-right: 1px solid var(--saganta-border); }
+.rezept-leiste > div:last-child { border-right: 0; }
+.rezept-leiste dt { font-size: 0.75rem; color: var(--saganta-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.rezept-leiste dd { margin: 0.1rem 0 0; white-space: nowrap; font-size: 1.15rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+.rezept-leiste small { font-size: 0.75rem; font-weight: 500; color: var(--saganta-muted); }
+.rezept-portion { margin: 0.5rem 0 1rem; font-size: 0.8rem; color: var(--saganta-muted); }
+
+.rezept-foto-knoepfe { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.foto-knopf { cursor: pointer; }
+.foto-knopf:focus-within { outline: 2px solid var(--saganta-focus); outline-offset: 2px; }
+.foto-meldung { font-size: 0.8rem; color: var(--saganta-muted); }
+
+.rezept-rumpf {
+  display: grid; gap: 0 2rem;
+  grid-template-columns: minmax(220px, 1fr) minmax(0, 2fr);
+}
+.rezept-rumpf > section { margin-bottom: 1.5rem; }
+.rezept-rumpf h2 { margin-top: 0; }
+.rezept-zutaten { grid-row: span 2; }
+
+.zutaten-liste { list-style: none; padding: 0; margin: 0; }
+.zutaten-liste li {
+  display: grid; grid-template-columns: 5.5rem 1fr; gap: 0.75rem;
+  padding: 0.5rem 0; border-bottom: 1px solid var(--saganta-border);
+}
+.zutaten-liste .menge { color: var(--saganta-akzent); font-variant-numeric: tabular-nums; text-align: right; }
+.zutaten-liste .ist-optional { color: var(--saganta-muted); }
+.zutaten-liste small { color: var(--saganta-text-dim); }
+
+.rezept-schritte ol { counter-reset: schritt; list-style: none; padding: 0; margin: 0; }
+.rezept-schritte li {
+  counter-increment: schritt; position: relative;
+  padding: 0 0 1rem 2.6rem; line-height: 1.6;
+}
+.rezept-schritte li::before {
+  content: counter(schritt); position: absolute; left: 0; top: -0.05rem;
+  width: 1.8rem; height: 1.8rem; display: grid; place-items: center;
+  border-radius: 999px; background: rgb(var(--saganta-akzent-rgb) / 0.14);
+  color: var(--saganta-akzent); font-weight: 650; font-size: 0.85rem;
+}
+.rezept-geraete { color: var(--saganta-muted); font-size: 0.88rem; }
+.rezept-geraete p { margin-bottom: 0.3rem; }
+.rezept-fuss { margin-top: 1rem; display: flex; flex-wrap: wrap; gap: 0.5rem 0.75rem; align-items: center; }
+
+@media (max-width: 768px) {
+  .rezept-kopf, .rezept-rumpf { grid-template-columns: 1fr; }
+  .rezept-kopf h1 { font-size: 1.5rem; }
+  .rezept-raster { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 0.75rem; }
+  .rezept-kachel-text { padding: 0.6rem 0.7rem 0.75rem; }
+  .rezept-kachel h3 { font-size: 0.92rem; }
+}
+
+/* ---- Dashboard und Tausch: kleines Bild am Gericht ---- */
+
+.meal-recipe.mit-bild { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 0.85rem; align-items: start; }
+.meal-bild { display: block; aspect-ratio: 1; border-radius: var(--radius-sm); overflow: hidden; background: var(--saganta-surface-sunken); }
+.meal-bild img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.meal-recipe-text { min-width: 0; display: flex; flex-direction: column; gap: 0.25rem; }
+.meal-name { color: var(--saganta-text); }
+.meal-card.eaten .meal-bild { opacity: 0.55; filter: grayscale(0.4); }
+.swap-card-bild { display: block; width: calc(100% + 1.9rem); margin: -0.95rem -0.95rem 0.6rem; aspect-ratio: 16 / 9; object-fit: cover; }
+.swap-card { overflow: hidden; }
+@media (max-width: 420px) { .meal-recipe.mit-bild { grid-template-columns: 64px minmax(0, 1fr); gap: 0.7rem; } }
+
+/* ---- Duell (vorher als <style> in duell.html) ---- */
+
+.duell-kopf h1 { margin-bottom: 0.35rem; }
+.duell-hinweis { color: var(--saganta-muted); font-size: 0.9rem; margin: 0 0 1rem; max-width: 60ch; }
+.duell-reiter { display: flex; gap: 0.4rem; margin-bottom: 1.1rem; max-width: 520px; }
+.duell-reiter .tab-btn { flex: 1; }
+
+.duell-paar, .duell-wahl { max-width: 760px; }
+.duell-paar {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 0.75rem; align-items: center;
+}
+.duell-oder { color: var(--saganta-text-dim); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.08em; }
+.duell-spalte { display: flex; flex-direction: column; min-width: 0; }
+
+.duell-karte, .wahl-karte {
+  position: relative; display: flex; flex-direction: column; text-align: left;
+  padding: 0; overflow: hidden; border-radius: var(--radius-md);
+  background: var(--saganta-surface-2); border: 1px solid var(--saganta-border);
+  color: var(--saganta-text); cursor: pointer; font: inherit;
+  transition: border-color var(--transition-fast), transform var(--transition-fast), box-shadow var(--transition-fast);
+}
+.duell-karte:hover, .duell-karte:focus-visible,
+.wahl-karte:hover, .wahl-karte:focus-visible {
+  border-color: var(--saganta-akzent); transform: translateY(-2px);
+  box-shadow: 0 10px 28px rgb(0 0 0 / 0.35);
+}
+.duell-karte:active, .wahl-karte:active { transform: scale(0.985); }
+.duell-karte, .wahl-karte { align-items: stretch; width: 100%; }
+.duell-bild { display: block; width: 100%; aspect-ratio: 4 / 3; background: var(--saganta-surface-sunken); }
+.duell-karte-text { display: flex; flex-direction: column; gap: 0.35rem; padding: 0.8rem 0.9rem 0.9rem; }
+.duell-karte strong, .wahl-karte strong { font-size: 1.02rem; line-height: 1.3; }
+.duell-karte.ist-zutat { min-height: 8.5rem; justify-content: center; }
+.duell-karte.ist-zutat .duell-karte-text { padding: 1.1rem; }
+.duell-karte.ist-zutat strong { font-size: 1.2rem; }
+.duell-info { color: var(--saganta-muted); font-size: 0.82rem; }
+.duell-taste { color: var(--saganta-muted); font-size: 0.75rem; }
+
+.duell-unter { display: flex; gap: 0.75rem; flex-wrap: wrap; margin-top: 0.4rem; }
+.duell-unter button {
+  background: none; border: none; padding: 0.35rem 0; color: var(--saganta-muted);
+  font: inherit; font-size: 0.8rem; text-decoration: underline; cursor: pointer;
+}
+.duell-unter button:hover { color: var(--saganta-text); }
+
+.wahl-raster { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.75rem; }
+.wahl-karte.ist-gewaehlt { border-color: var(--saganta-akzent); box-shadow: 0 0 0 2px rgb(var(--saganta-akzent-rgb) / 0.55); }
+.wahl-karte.ist-gewaehlt .duell-bild { opacity: 0.92; }
+.wahl-marke {
+  position: absolute; top: 0.5rem; right: 0.5rem; width: 1.9rem; height: 1.9rem;
+  display: grid; place-items: center; border-radius: 999px; font-weight: 700;
+  border: 2px solid rgb(var(--saganta-text-rgb) / 0.7); background: rgb(var(--saganta-surface-rgb) / 0.55);
+}
+.wahl-karte.ist-gewaehlt .wahl-marke {
+  background: var(--saganta-akzent); color: var(--saganta-auf-messing); border-color: var(--saganta-akzent);
+}
+.wahl-fertig { margin-top: 0.9rem; min-width: 12rem; }
+.wahl-fertig:disabled { opacity: 0.55; cursor: default; }
+
+/* Wischen (seit 2026-11-07, wie medien): die Karte folgt dem Finger, ab der
+   Schwelle sagt der Rahmen, was beim Loslassen passiert; das Wort steht danach
+   in der Meldung. pinch-zoom, damit der Zug nicht die Seite rollt. */
+.duell-karte, .stapel-karte { touch-action: pinch-zoom; }
+.duell-karte[data-wisch="kenne"], .stapel-karte[data-wisch="eher_nicht"] { border-style: dashed; border-color: var(--saganta-muted); }
+.duell-karte[data-wisch="will"], .stapel-karte[data-wisch="nie"] { border-color: var(--saganta-warnung); }
+.stapel-karte[data-wisch="ja"], .stapel-karte[data-wisch="unbedingt"] { border-color: var(--saganta-akzent); }
+.duell-stapel { max-width: 460px; display: flex; flex-direction: column; gap: 0.75rem; }
+.stapel-karte {
+  display: flex; flex-direction: column; overflow: hidden; user-select: none;
+  border-radius: var(--radius-md); background: var(--saganta-surface-2);
+  border: 2px solid var(--saganta-border); color: var(--saganta-text);
+}
+.stapel-karte strong { font-size: 1.15rem; line-height: 1.3; }
+.stapel-antworten { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.5rem; }
+.stapel-antworten button { min-height: 3rem; justify-content: center; white-space: nowrap; padding-left: 0.4rem; padding-right: 0.4rem; gap: 0.35rem; }
+.stapel-leer { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.duell-hilfe { margin-top: 0.75rem; font-size: 0.8rem; }
+@media (pointer: coarse) { .duell-hilfe { display: none; } }
+
+.duell-leiste { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; margin-top: 1rem; }
+/* `hidden` ausdrücklich: die Knopfklasse setzt `display` und schlug das Attribut,
+   „Gleich gut“ stand in „Drei aus sechs“ und im Stapel (Probe 2026-11-07). */
+.duell-leiste [hidden] { display: none; }
+.duell-zaehler { margin-left: auto; color: var(--saganta-text-dim); font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+.duell-meldung { min-height: 1.4em; color: var(--saganta-muted); font-size: 0.88rem; margin-top: 0.5rem; }
+
+.duell-rangliste { margin-top: 1.5rem; max-width: 560px; }
+.duell-rangliste summary { cursor: pointer; font-weight: 600; }
+.duell-rangliste ol { padding-left: 1.6rem; margin: 0.75rem 0; }
+.duell-rangliste li {
+  display: grid; grid-template-columns: minmax(0, 1fr) 6rem 2rem; gap: 0.6rem; align-items: center;
+  padding: 0.25rem 0;
+}
+.duell-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.duell-balken { height: 0.4rem; border-radius: 999px; background: var(--saganta-surface-sunken); overflow: hidden; }
+.duell-balken span { display: block; height: 100%; background: var(--saganta-akzent); }
+.duell-wert { color: var(--saganta-muted); font-variant-numeric: tabular-nums; text-align: right; }
+
+@media (max-width: 640px) {
+  .duell-paar { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.6rem; align-items: start; }
+  .duell-oder { display: none; }
+  .duell-karte-text { padding: 0.6rem 0.65rem 0.7rem; }
+  .duell-karte strong, .wahl-karte strong { font-size: 0.9rem; }
+  .duell-taste { display: none; }
+  .wahl-raster { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; }
+  .duell-zaehler { margin-left: 0; width: 100%; }
+  .stapel-antworten { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* ================================================================
+   HANDY UND TASTATUR (2026-11-08)
+   ================================================================
+ * Auftrag "Design, UI und UX der Hausdienste": Handy-Bedienung,
+ * Lesbarkeit, Barrierefreiheit. Gemessen mit der Sichtprobe
+ * (saganta/scripts/hausdienste-sichtprobe, erfundene Daten): 30 Tippflaechen
+ * unter 44 px allein auf dem Dashboard, Wochentage, Tauschkarten und
+ * Supplements nur mit der Maus erreichbar.
+ *
+ * Die 44 px gelten nur fuer den Finger (`pointer: coarse`): am Schreibtisch
+ * bleibt die Dichte, wie sie war.
+ */
+
+/* Ein sichtbarer Fokus fuer alles, was die Tastatur erreicht. */
+a:focus-visible,
+summary:focus-visible,
+select:focus-visible,
+[role="button"]:focus-visible,
+.supplement-pill:focus-within {
+  outline: 2px solid var(--saganta-focus);
+  outline-offset: 2px;
+}
+
+/* Feld bleibt fokussierbar (vorher display:none, also ohne Tastatur nicht
+   abhakbar); sichtbar ist nur die Pille. */
+.supplement-pill { position: relative; }
+.supplement-pill input {
+  position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none;
+}
+
+/* Entfernen-Kreuz an ausgeschlossenen Zutaten: jetzt ein Knopf statt einer
+   Spanne mit onclick, ohne die Akzentflaeche der Knopf-Vorgabe. */
+.chip-remove {
+  background: none; color: inherit; border: none; padding: 0 0.15rem; margin-left: 0.25rem;
+  font: inherit; font-size: 1rem; line-height: 1; cursor: pointer; box-shadow: none;
+}
+.chip-remove:hover { transform: none; box-shadow: none; color: var(--fg); }
+
+.zurueck-link { display: inline-flex; align-items: center; }
+
+/* Knopfreihe: bricht am Handy sauber um statt mit Randabstand eingerueckt. */
+.knopf-leiste { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1rem; }
+
+@media (pointer: coarse) {
+  button, .btn, .btn-secondary, .btn-danger, .tab-btn, .date-nav-btn, .date-nav-today,
+  .filter-chip, .supplement-pill, .personen-knopf, .zurueck-link,
+  select, textarea,
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="hidden"]) {
+    min-height: var(--ziel);
+  }
+  .date-nav-btn, .btn-swap-icon, .modal-close, .chip-remove {
+    min-width: var(--ziel); min-height: var(--ziel); justify-content: center;
+  }
+  .btn-swap-icon { width: var(--ziel); height: var(--ziel); }
+  .date-nav-btn { display: inline-flex; align-items: center; }
+  summary { padding-block: 0.65rem; }
+  input[type="checkbox"], input[type="radio"] { width: 22px; height: 22px; }
+  input[type="range"] { height: var(--ziel); }
+  /* Ein Label um ein Kaestchen ist die Tippflaeche. */
+  label:has(> input[type="checkbox"]) { min-height: var(--ziel); display: inline-flex; align-items: center; gap: 0.5rem; }
+  .filter-chip:has(> input[type="checkbox"]) { min-height: var(--ziel); }
+  .rezept-aus-knopf { width: var(--ziel); height: var(--ziel); padding: 0; }
+  .duell-unter button { min-height: var(--ziel); padding: 0 0.25rem; }
+  .adhoc-recipe-item { min-height: var(--ziel); }
+  .meal-instructions summary, .progress-details > summary, .micro-details > summary,
+  .duell-rangliste summary { min-height: var(--ziel); padding-block: 0.6rem; }
+  /* Der Rezeptname ist der einzige Weg zur Rezeptseite (das Bild daneben ist
+     aria-hidden): Trefferflaeche unsichtbar auf 44 px. */
+  .meal-name { position: relative; }
+  .meal-name::before { content: ""; position: absolute; left: 0; right: 0; top: -12px; height: var(--ziel); }
+}
+
+/* ================================================================
+   MELDELEISTE (2026-11-08, statt alert())
+   ================================================================
+ * Unten in der Seite, ueber der Handy-Leiste und ueber offenen Fenstern.
+ * Fehler in --saganta-fehler und bleibend, alles andere geht von selbst
+ * (melden() in app.js). Die Leiste selbst laesst Tipps durch, nur die
+ * Meldungen fangen sie.
+ */
+.meldeleiste {
+  position: fixed; z-index: 10000; left: 0; right: 0;
+  bottom: calc(1rem + env(safe-area-inset-bottom));
+  display: flex; flex-direction: column; align-items: center; gap: 0.5rem;
+  padding: 0 0.75rem; pointer-events: none;
+}
+.meldung {
+  pointer-events: auto;
+  display: flex; align-items: center; gap: 0.5rem;
+  width: 100%; max-width: 480px;
+  padding: 0.35rem 0.35rem 0.35rem 0.9rem;
+  background: var(--saganta-surface-2); color: var(--saganta-text);
+  border: 1px solid var(--saganta-border-stark); border-left: 3px solid var(--saganta-akzent);
+  border-radius: var(--radius-sm); box-shadow: var(--shadow);
+  font-size: 0.9rem; line-height: 1.35;
+  animation: fadeInUp 0.2s ease-out both;
+}
+.meldung > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.meldung-fehler { border-left-color: var(--saganta-fehler); }
+.meldung-fehler > span { color: var(--saganta-text); }
+.meldung-zu {
+  flex: none; width: var(--ziel); height: var(--ziel); padding: 0; justify-content: center;
+  background: none; color: var(--saganta-muted); border-radius: var(--radius-sm); box-shadow: none;
+}
+.meldung-zu:hover { background: var(--saganta-surface-hover); color: var(--saganta-text); transform: none; box-shadow: none; }
+@media (max-width: 768px) {
+  .meldeleiste { bottom: calc(var(--nav-height) + 0.75rem + env(safe-area-inset-bottom)); }
 }

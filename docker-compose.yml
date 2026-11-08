@@ -15,6 +15,10 @@ services:
       - "127.0.0.1:8096:8000"
     volumes:
       - mealprep-data:/app/data
+      # Rezept-Vault, die Wahrheit des gemeinsamen Katalogs (app/services/rezept_vault.py).
+      # Fehlt der Ordner auf dem Wirt, legt Docker einen leeren an; der Abgleich
+      # meldet dann "nicht_eingehaengt" und laesst den Katalog stehen.
+      - ${REZEPT_VAULT_WIRT:-../wissen-rezepte/bestand}:/app/rezepte:ro
     environment:
       - PYTHONDONTWRITEBYTECODE=1
       - DATABASE_URL=sqlite:////app/data/app.db

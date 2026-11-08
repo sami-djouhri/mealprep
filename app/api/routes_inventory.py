@@ -46,7 +46,6 @@ def create_ingredient(body: IngredientCreate, db: Session = Depends(get_db)):
         ing.nutrition_per_100 = body.nutrition_per_100.model_dump()
     ing.typical_pack_sizes = body.typical_pack_sizes
     ing.synonyms = body.synonyms
-    ing.allergens = body.allergens
     db.add(ing)
     db.commit()
     db.refresh(ing)
@@ -154,7 +153,6 @@ def _ing_out(i: Ingredient) -> IngredientOut:
         nutrition_per_100=i.nutrition_per_100 or None,
         typical_pack_sizes=i.typical_pack_sizes,
         shelf_life_type=i.shelf_life_type,
-        allergens=i.allergens,
         lager_product_id=i.lager_product_id,
     )
 

@@ -11,11 +11,11 @@ from sqlalchemy.orm import Session, joinedload
 from app.config import settings
 from app.models import MealSlot, GoalPhase, Recipe, RecipeIngredient
 from app.schemas import DayNutritionContext, DecisionResult, MealSlotOut, PlanDayResult
+from app.services import haushalt
 from app.services.kalender_adapter import KalenderAdapter
 from app.services.lager_adapter import LagerAdapter
 from app.services.meal_decision import MealDecisionEngine
 from app.services.profile import ProfileService
-from app.services.shopping import ShoppingService
 
 log = logging.getLogger(__name__)
 
@@ -31,16 +31,12 @@ class PlanningService:
         self.lager = lager or LagerAdapter()
         self.kalender = kalender or KalenderAdapter()
         self.profile_svc = ProfileService(db)
-        # Load excluded ingredient IDs and allergens from user profile
+        # Ausgeschlossene Zutaten aus dem Profil (einen Allergen-Filter gibt es nicht mehr)
         profile = self.profile_svc.get_or_create()
         self._excluded_ids: set[int] = set(profile.excluded_ingredient_ids)
-        self._user_allergens: set[str] = {
-            a.lower() for a in (profile.allergies + profile.intolerances)
-        }
         self.engine = MealDecisionEngine(
             db, self.lager,
             excluded_ingredient_ids=self._excluded_ids,
-            user_allergens=self._user_allergens,
         )
 
     def plan_day(self, target_date: date) -> PlanDayResult:
@@ -96,16 +92,9 @@ class PlanningService:
                 if recipe:
                     if recipe.nutrition_per_portion:
                         day_context.add_planned(recipe.nutrition_per_portion)
-                    self.engine.reserve_recipe(recipe)
+                    self.engine.reserve_recipe(recipe, haushalt.faktor(slot))
 
         self.db.commit()
-
-        # Auto-refresh shopping list after planning
-        try:
-            shopping_svc = ShoppingService(self.db, self.lager)
-            shopping_svc.auto_refresh(target_date)
-        except Exception as exc:
-            log.warning("Auto-refresh Einkaufsliste fehlgeschlagen: %s", exc)
 
         slot_outs = [self._slot_to_out(s) for s in slots]
         return PlanDayResult(date=target_date, decisions=decisions, slots=slot_outs)
@@ -120,10 +109,6 @@ class PlanningService:
         days = days or settings.PLAN_HORIZON_DAYS
         reservations: dict[tuple[int, str], float] = {}
 
-        # Plan-Signatur VOR den Passes erfassen (query-basiert, robust gegen die
-        # flush()-Aufrufe der Passes; session.dirty waere hier unzuverlaessig).
-        plan_before = self._range_plan_fingerprint(start_date, days)
-
         # Pass 1: ensure slots exist and collect reservations from
         # already-planned/pinned/eaten slots
         for i in range(days):
@@ -131,7 +116,7 @@ class PlanningService:
             slots = self._ensure_default_slots(d)
             for s in slots:
                 if s.planned_recipe_id and (s.pinned or s.status == "eaten"):
-                    self._add_recipe_reservations(reservations, s.planned_recipe_id)
+                    self._add_recipe_reservations(reservations, s.planned_recipe_id, haushalt.faktor(s))
 
         # Pass 2: plan unplanned slots day-by-day with shared reservations
         phase = self.db.execute(
@@ -155,40 +140,6 @@ class PlanningService:
 
         self.db.commit()
 
-        # Einkaufsliste nur neu bauen, wenn sich der Plan im Bereich wirklich
-        # geaendert hat. Ein reiner Read-Poll aufs Dashboard (life-ops pollt
-        # /dashboard) ruft plan_range auf, hat im Steady-State aber nichts zu
-        # planen, dann darf auto_refresh keine neue Einkaufsliste erzeugen/
-        # schliessen (Wurzel des I5-Runaways). Shopping ist plan-abgeleitet:
-        # unveraenderter Plan => unveraenderte Liste.
-        if self._range_plan_fingerprint(start_date, days) != plan_before:
-            # Refresh shopping for the full range
-            try:
-                shopping_svc = ShoppingService(self.db, self.lager)
-                shopping_svc.auto_refresh(start_date, days_ahead=days)
-            except Exception as exc:
-                log.warning("Auto-refresh Einkaufsliste (range) fehlgeschlagen: %s", exc)
-
-    def _range_plan_fingerprint(self, start_date: date, days: int) -> tuple:
-        """Signatur des Plans im Bereich [start_date, +days): je Slot
-        (date, slot_type, planned_recipe_id, status). Query-basiert, damit sie
-        die von den Passes ge-flushten (uncommitteten) Aenderungen sieht,
-        anders als session.dirty, das die flush()-Aufrufe leeren. Aendert sich
-        die Signatur nicht, ist auch die plan-abgeleitete Einkaufsliste gleich.
-        """
-        rows = self.db.execute(
-            select(
-                MealSlot.date,
-                MealSlot.slot_type,
-                MealSlot.planned_recipe_id,
-                MealSlot.status,
-            ).where(
-                MealSlot.date >= start_date,
-                MealSlot.date < start_date + timedelta(days=days),
-            )
-        ).all()
-        return tuple(sorted((str(r[0]), r[1], r[2], r[3]) for r in rows))
-
     def _plan_day_with_reservations(
         self,
         target_date: date,
@@ -201,7 +152,6 @@ class PlanningService:
             self.db, self.lager,
             ingredient_reservations=reservations,
             excluded_ingredient_ids=self._excluded_ids,
-            user_allergens=self._user_allergens,
         )
 
         targets = self.profile_svc.derive_daily_targets()
@@ -242,7 +192,7 @@ class PlanningService:
                 if recipe:
                     if recipe.nutrition_per_portion:
                         day_context.add_planned(recipe.nutrition_per_portion)
-                    engine.reserve_recipe(recipe)
+                    engine.reserve_recipe(recipe, haushalt.faktor(slot))
 
         self.db.flush()
 
@@ -287,7 +237,6 @@ class PlanningService:
             self.db, self.lager,
             ingredient_reservations=reservations,
             excluded_ingredient_ids=self._excluded_ids,
-            user_allergens=self._user_allergens,
         )
         day_context = DayNutritionContext(
             targets=targets,
@@ -300,6 +249,7 @@ class PlanningService:
         for _ in range(snacks_to_add):
             snack_slot = MealSlot(date=target_date, slot_type="snack", status="planned")
             self.db.add(snack_slot)
+            haushalt.anwenden(self.db, slots + [snack_slot])
             self.db.flush()
 
             candidates = engine.score_all_for_slot(
@@ -320,7 +270,7 @@ class PlanningService:
             best = candidates[0]["recipe"]
             snack_slot.planned_recipe_id = best.id
             used_recipe_ids.add(best.id)
-            engine.reserve_recipe(best)
+            engine.reserve_recipe(best, haushalt.faktor(snack_slot))
             if best.nutrition_per_portion:
                 day_context.add_planned(best.nutrition_per_portion)
                 day_nutrition["kcal"] += best.nutrition_per_portion.get("kcal", 0)
@@ -338,6 +288,7 @@ class PlanningService:
         self,
         reservations: dict[tuple[int, str], float],
         recipe_id: int,
+        faktor: int = 1,
     ) -> None:
         """Add ingredient amounts from a recipe to the reservations dict."""
         ri_rows = list(
@@ -354,7 +305,7 @@ class PlanningService:
             if not ing or not ing.lager_product_id:
                 continue
             key = (ing.lager_product_id, ri.unit)
-            reservations[key] = reservations.get(key, 0) + ri.amount
+            reservations[key] = reservations.get(key, 0) + ri.amount * faktor
 
     def plan_week(self, start_date: date, profile_id: int = 1) -> list[dict]:
         """Plan an entire week (7 days) starting from start_date.
@@ -443,13 +394,13 @@ class PlanningService:
                 slot.feasibility_status = "unknown"
                 slot.missing_ingredients_json = None
                 continue
-            missing = self.engine._get_missing_ingredients(recipe)
+            missing = self.engine._get_missing_ingredients(recipe, haushalt.faktor(slot))
             if not missing:
                 slot.feasibility_status = "feasible"
                 slot.missing_ingredients = []
             else:
                 # Check if partially feasible (some but not all ingredients missing)
-                has_required = self.engine._has_required_ingredients(recipe)
+                has_required = self.engine._has_required_ingredients(recipe, haushalt.faktor(slot))
                 slot.feasibility_status = "feasible" if has_required else "infeasible"
                 slot.missing_ingredients = missing
         self.db.commit()
@@ -479,7 +430,6 @@ class PlanningService:
         fresh_engine = MealDecisionEngine(
             self.db, self.lager,
             excluded_ingredient_ids=self._excluded_ids,
-            user_allergens=self._user_allergens,
         )
 
         for target_date in planned_dates:
@@ -494,12 +444,12 @@ class PlanningService:
                     slot.feasibility_status = "unknown"
                     slot.missing_ingredients_json = None
                     continue
-                missing = fresh_engine._get_missing_ingredients(recipe)
+                missing = fresh_engine._get_missing_ingredients(recipe, haushalt.faktor(slot))
                 if not missing:
                     slot.feasibility_status = "feasible"
                     slot.missing_ingredients = []
                 else:
-                    has_required = fresh_engine._has_required_ingredients(recipe)
+                    has_required = fresh_engine._has_required_ingredients(recipe, haushalt.faktor(slot))
                     slot.feasibility_status = "feasible" if has_required else "infeasible"
                     slot.missing_ingredients = missing
 
@@ -557,7 +507,11 @@ class PlanningService:
                     self.db.delete(s)
                     existing = [x for x in existing if x.id != s.id]
 
-        if new_slots:
+        # Personen je Mahlzeit nach der Haushaltsregel. Auch an schon
+        # bestehenden Slots: ein Tag kann seine Mitnahme verloren haben.
+        aktuelle = [s for s in self._get_local_slots(target_date)
+                    if s not in self.db.deleted]
+        if haushalt.anwenden(self.db, aktuelle) or new_slots:
             self.db.commit()
 
         # Return all slots for this date, ordered by a defined slot order

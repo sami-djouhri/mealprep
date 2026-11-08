@@ -13,6 +13,7 @@ from sqlalchemy.orm import with_loader_criteria
 from app.config import settings
 from app.db import SessionLocal
 from app.models import (
+    AppOperation,
     BodyMetric,
     GoalPhase,
     IntakeItem,
@@ -20,18 +21,18 @@ from app.models import (
     Recipe,
     RecipeHidden,
     RecipeIngredient,
-    ShoppingList,
-    ShoppingListLine,
     ShoppingRule,
     Supplement,
     SupplementLog,
     UserProfile,
+    RezeptFoto,
+    VorliebeUrteil,
 )
 
 STRICT_MODELS = (
     GoalPhase, BodyMetric, UserProfile, MealSlot, IntakeItem,
-    ShoppingRule, ShoppingList, ShoppingListLine, Supplement, SupplementLog,
-    RecipeHidden,
+    ShoppingRule, Supplement, SupplementLog,
+    RecipeHidden, AppOperation, VorliebeUrteil, RezeptFoto,
 )
 HYBRID_MODELS = (Recipe, RecipeIngredient)
 

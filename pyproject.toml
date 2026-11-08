@@ -17,6 +17,9 @@ dependencies = [
     "jinja2>=3.1,<4",
     "httpx>=0.26,<1",
     "python-multipart>=0.0.6",
+    "pyyaml>=6,<7",
+    # Eigene Rezeptfotos neu schreiben (ohne EXIF, verkleinert), app/services/bilder.py
+    "pillow>=13,<14",
 ]
 
 [project.optional-dependencies]

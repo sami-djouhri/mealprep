@@ -44,16 +44,12 @@ class MockLagerAdapter(LagerAdapter):
         super().__init__(base_url="http://mock-lager", timeout=1)
         self._stock: dict[tuple[int, str], float] = {}
         self._expiring: list[dict] = []
-        self._suggestions: list[dict] = []
         self._critical: list[dict] = []
         self._forecast: list[dict] = []
         #: Verbrauchsraten je Produkt, wie sie der Sammelabruf liefert.
         self._raten_daten: dict[int, dict] = {}
         #: Produktkatalog, wie ihn `/api/products` liefert (ausgepackt).
         self._produkte: list[dict] = []
-        #: Alles, was ueber ``einbuchen`` hereinkam, in Reihenfolge.
-        self.eingebucht: list[dict] = []
-        self._naechste_entry_id = 900
         #: Auf True setzen, um einen Lager-Ausfall nachzustellen.
         self.ausgefallen = False
 
@@ -62,9 +58,6 @@ class MockLagerAdapter(LagerAdapter):
 
     def set_expiring(self, entries: list[dict]) -> None:
         self._expiring = entries
-
-    def set_suggestions(self, entries: list[dict]) -> None:
-        self._suggestions = entries
 
     def set_critical(self, entries: list[dict]) -> None:
         self._critical = entries
@@ -104,11 +97,6 @@ class MockLagerAdapter(LagerAdapter):
         quelle = self._raten if self._raten is not None else self._raten_daten
         return quelle.get(product_id, {"avg_daily": 0, "unit": ""})
 
-    def get_suggestions(
-        self, analysis_days: int = 30, expiring_within_days: int = 7
-    ) -> list[dict]:
-        return self._suggestions
-
     def get_critical(self) -> list[dict]:
         return self._critical
 
@@ -133,36 +121,6 @@ class MockLagerAdapter(LagerAdapter):
         for ing in ingredients:
             events.extend(self._abbuchen(ing["product_id"], ing["amount"], ing["unit"]))
         return events
-
-    def einbuchen(
-        self, product_id, menge, unit="g", mhd=None, ort=None, notiz=None
-    ) -> dict:
-        if self.ausgefallen:
-            from app.services.lager_adapter import LagerUnavailable
-            raise LagerUnavailable("Attrappe: Lager ausgefallen")
-        self._naechste_entry_id += 1
-        key = (product_id, unit)
-        self._stock[key] = self._stock.get(key, 0.0) + menge
-        eintrag = {
-            "id": self._naechste_entry_id,
-            "product_id": product_id,
-            "quantity": menge,
-            "unit": unit,
-            "mhd": mhd,
-            "location": ort,
-            "lot_note": notiz,
-        }
-        self.eingebucht.append(eintrag)
-        return eintrag
-
-    def einbuchung_zuruecknehmen(self, stock_entry_id: int) -> bool:
-        for i, e in enumerate(self.eingebucht):
-            if e["id"] == stock_entry_id:
-                key = (e["product_id"], e["unit"])
-                self._stock[key] = max(0.0, self._stock.get(key, 0.0) - e["quantity"])
-                self.eingebucht.pop(i)
-                return True
-        return False
 
     def get_expiry_forecast(self) -> list[dict]:
         return self._forecast

@@ -212,38 +212,6 @@ class LagerAdapter:
             log.warning("Lager nicht erreichbar (get_critical): %s", exc)
             return []
 
-    def get_suggestions(
-        self, analysis_days: int = 30, expiring_within_days: int = 7
-    ) -> list[dict]:
-        """Lagers eigene Einkaufsvorschlaege.
-
-        ``/api/shopping-list`` klingt nach einer zweiten gespeicherten
-        Liste, ist aber keine: lager rechnet bei jedem Abruf aus
-        Mindestbestand, Wochenverbrauch und Ablaufdatum. Es gibt dort nichts
-        zum Abhaken und nichts, was zwischen zwei Abrufen bestehen bleibt.
-        Damit ist es keine konkurrierende Wahrheit, sondern eine Quelle, die
-        mealprep bisher nicht gelesen hat.
-
-        Felder je Eintrag: ``product_id``, ``product_name``,
-        ``suggested_quantity``, ``unit``, ``reason``, ``current_stock``.
-        """
-        if not self.available:
-            return []
-        try:
-            with self._client() as c:
-                resp = c.get(
-                    "/api/shopping-list",
-                    params={
-                        "analysis_days": analysis_days,
-                        "expiring_within_days": expiring_within_days,
-                    },
-                )
-                resp.raise_for_status()
-                return resp.json()
-        except (httpx.HTTPError, Exception) as exc:
-            log.warning("Lager nicht erreichbar (get_suggestions): %s", exc)
-            return []
-
     def _stock_seiten(
         self,
         product_id: int | None = None,
@@ -311,70 +279,6 @@ class LagerAdapter:
         return summe
 
     # ----- mutation methods (raise on failure) -----
-
-    def einbuchen(
-        self,
-        product_id: int,
-        menge: float,
-        unit: str = "g",
-        mhd: str | None = None,
-        ort: str | None = None,
-        notiz: str | None = None,
-    ) -> dict:
-        """Einkauf in den Bestand buchen (``POST /api/stock``).
-
-        Die Gegenrichtung zu ``consume_recipe``. Bis 2026-09-13 gab es sie
-        nicht: mealprep buchte beim Kochen ab und **nie** wieder auf, der
-        rechnerische Bestand lief gegen null, und das sah wie ein leerer
-        Vorrat aus statt wie eine fehlende Kopplung.
-        """
-        if not self.available:
-            raise LagerUnavailable("Lager nicht konfiguriert")
-        body: dict[str, Any] = {
-            "product_id": product_id,
-            "quantity": menge,
-            "unit": unit,
-        }
-        if mhd:
-            body["mhd"] = mhd
-        if ort:
-            body["location"] = ort
-        if notiz:
-            body["lot_note"] = notiz
-        try:
-            with self._client() as c:
-                resp = c.post("/api/stock", json=body)
-                if resp.status_code == 422:
-                    daten = resp.json()
-                    raise DomainError(
-                        daten.get("error", "Einbuchen fehlgeschlagen"),
-                        daten.get("details", {}),
-                    )
-                resp.raise_for_status()
-                return resp.json()
-        except DomainError:
-            raise
-        except (httpx.HTTPError, Exception) as exc:
-            raise LagerUnavailable(f"Lager nicht erreichbar: {exc}") from exc
-
-    def einbuchung_zuruecknehmen(self, stock_entry_id: int) -> bool:
-        """Einen von hier erzeugten Bestandseintrag wieder entfernen.
-
-        Nur fuer die Ruecknahme eines Hakens gedacht, deshalb die enge
-        Signatur: zurueckgenommen wird genau der Eintrag, dessen Nummer beim
-        Abhaken gemerkt wurde, nichts Gesuchtes.
-        """
-        if not self.available:
-            raise LagerUnavailable("Lager nicht konfiguriert")
-        try:
-            with self._client() as c:
-                resp = c.delete(f"/api/stock/{stock_entry_id}")
-                if resp.status_code == 404:
-                    return False
-                resp.raise_for_status()
-                return True
-        except (httpx.HTTPError, Exception) as exc:
-            raise LagerUnavailable(f"Lager nicht erreichbar: {exc}") from exc
 
     def consume_recipe(
         self,

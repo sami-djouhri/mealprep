@@ -111,7 +111,7 @@ def was_muss_weg(
                 "menge": _zahl(eintrag.get("quantity")),
                 "unit": eintrag.get("unit") or "",
                 "tage_uebrig": tage,
-                "gruende": [eintrag.get("reason") or "laeuft ab"],
+                "gruende": [eintrag.get("reason") or "läuft ab"],
             }
             continue
         # Die fruehere Faelligkeit gewinnt: sie ist die, die draengt.

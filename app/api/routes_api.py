@@ -6,7 +6,7 @@ import logging
 from datetime import date, datetime, time, timedelta
 
 from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import func as sa_func, select
 from sqlalchemy.orm import Session
 
@@ -20,7 +20,6 @@ from app.models import (
     MealSlot,
     Recipe,
     RecipeIngredient,
-    ShoppingList,
     Supplement,
     SupplementLog,
 )
@@ -40,8 +39,6 @@ from app.schemas import (
     NextMealSuggestion,
     NutrientDeficit,
     NutritionInfo,
-    ShoppingInfo,
-    ShoppingLine,
     SlotRecipeInfo,
     StatsResponse,
     SupplementOut,
@@ -49,13 +46,13 @@ from app.schemas import (
     SwapCandidatesResponse,
     DayNutritionContext,
 )
+from app.services import bilder, vorliebe
 from app.services.fitness_adapter import FitnessAdapter
 from app.services.kalender_adapter import KalenderAdapter
 from app.services.lager_adapter import LagerAdapter
 from app.services.meal_decision import MealDecisionEngine
 from app.services.planning import PlanningService
 from app.services.profile import ProfileService
-from app.services.shopping import ShoppingService
 from app.services.stock_forecast import calculate_days_of_food
 
 router = APIRouter(prefix="/api", tags=["spa"])
@@ -98,6 +95,7 @@ def _build_slot(s: MealSlot) -> DashboardSlot:
             nutrition=_nutrition_from_dict(np),
             tags=s.planned_recipe.tags,
             instructions=s.planned_recipe.instructions,
+            bild_url=bilder.adresse(s.planned_recipe),
         )
 
     missing = []
@@ -118,6 +116,8 @@ def _build_slot(s: MealSlot) -> DashboardSlot:
         pinned=s.pinned,
         feasibility_status=s.feasibility_status,
         missing_ingredients=missing,
+        personen=s.personen or 1,
+        personen_fest=bool(s.personen_fest),
     )
 
 
@@ -228,7 +228,7 @@ def _compute_day_status(
                 reason_parts.append(f"Deckt {n.protein_g:.0f}g Protein")
             if n and n.kcal:
                 reason_parts.append(f"{n.kcal:.0f} kcal")
-            reason = " und ".join(reason_parts) if reason_parts else "Naechste geplante Mahlzeit"
+            reason = " und ".join(reason_parts) if reason_parts else "Nächste geplante Mahlzeit"
 
             gc = GoalContribution()
             if s.goal_contribution:
@@ -256,11 +256,11 @@ def _compute_day_status(
 # Micro nutrient reference values and food solutions
 _MICRO_REFS = {
     "iron_mg": {"label": "Eisen", "ref": 10, "food": "Rotes Fleisch, Linsen oder Spinat einplanen", "supp": "Eisen-Supplement nehmen"},
-    "zinc_mg": {"label": "Zink", "ref": 10, "food": "Fleisch, Kuerbiskerne oder Haferflocken einplanen", "supp": "Zink-Supplement nehmen"},
-    "magnesium_mg": {"label": "Magnesium", "ref": 400, "food": "Nuesse, Vollkorn oder Bananen einplanen", "supp": "Magnesium-Supplement nehmen"},
-    "vitamin_c_mg": {"label": "Vitamin C", "ref": 100, "food": "Paprika, Zitrusfruechte oder Brokkoli einplanen", "supp": "Vitamin-C-Supplement nehmen"},
+    "zinc_mg": {"label": "Zink", "ref": 10, "food": "Fleisch, Kürbiskerne oder Haferflocken einplanen", "supp": "Zink-Supplement nehmen"},
+    "magnesium_mg": {"label": "Magnesium", "ref": 400, "food": "Nüsse, Vollkorn oder Bananen einplanen", "supp": "Magnesium-Supplement nehmen"},
+    "vitamin_c_mg": {"label": "Vitamin C", "ref": 100, "food": "Paprika, Zitrusfrüchte oder Brokkoli einplanen", "supp": "Vitamin-C-Supplement nehmen"},
     "vitamin_d_iu": {"label": "Vitamin D", "ref": 1000, "food": "Fetter Fisch oder Eier einplanen", "supp": "Vitamin-D-Supplement nehmen"},
-    "omega3_g": {"label": "Omega-3", "ref": 2, "food": "Lachs, Makrele oder Walnuesse einplanen", "supp": "Omega-3-Supplement nehmen"},
+    "omega3_g": {"label": "Omega-3", "ref": 2, "food": "Lachs, Makrele oder Walnüsse einplanen", "supp": "Omega-3-Supplement nehmen"},
     "calcium_mg": {"label": "Calcium", "ref": 1000, "food": "Milchprodukte, Brokkoli oder Mandeln einplanen", "supp": "Calcium-Supplement nehmen"},
 }
 
@@ -290,23 +290,31 @@ def _compute_nutrient_deficits(
     return deficits
 
 
-def _build_dashboard_state(target_date: date, db: Session) -> DashboardState:
-    """Build the full dashboard state for a given date."""
+def _build_dashboard_state(target_date: date, db: Session, *, planen: bool) -> DashboardState:
+    """Build the full dashboard state for a given date.
+
+    ``planen`` ist Pflicht und ohne Vorgabe, damit jeder Aufrufer sich
+    entscheidet. Bis zum 2026-11-01 plante auch der GET sieben Tage voraus und
+    erneuerte dabei die Einkaufsliste; ein Lesepfad mit Seiteneffekt, durch den
+    life-ops-api unbemerkt der Taktgeber war. Seither: GET liest, die
+    POST-Routen und der Tagestakt (app/services/tagestakt.py) planen.
+    """
     lager = LagerAdapter()
     kalender = KalenderAdapter()
     planning_svc = PlanningService(db, lager, kalender)
 
-    # Auto-plan 7 days (skips already-planned days)
-    try:
-        planning_svc.plan_range(target_date, settings.PLAN_HORIZON_DAYS)
-    except Exception as exc:
-        log.warning("Auto-plan range fehlgeschlagen: %s", exc)
+    if planen:
+        # Auto-plan 7 days (skips already-planned days)
+        try:
+            planning_svc.plan_range(target_date, settings.PLAN_HORIZON_DAYS)
+        except Exception as exc:
+            log.warning("Auto-plan range fehlgeschlagen: %s", exc)
 
-    # Update feasibility for the current day
-    try:
-        planning_svc.update_feasibility(target_date)
-    except Exception as exc:
-        log.warning("Feasibility-Check fehlgeschlagen: %s", exc)
+        # Update feasibility for the current day
+        try:
+            planning_svc.update_feasibility(target_date)
+        except Exception as exc:
+            log.warning("Feasibility-Check fehlgeschlagen: %s", exc)
 
     # Slots for selected day
     slots = list(
@@ -326,6 +334,11 @@ def _build_dashboard_state(target_date: date, db: Session) -> DashboardState:
     slots.sort(key=lambda s: slot_order.get(s.slot_type, 99))
 
     dashboard_slots = [_build_slot(s) for s in slots]
+    # Antwort nach dem Essen ("oefter/passt/seltener"), damit Web und App
+    # die Frage nur stellen, solange sie offen ist.
+    antworten = vorliebe.rueckmeldungen(db, [s.id for s in dashboard_slots])
+    for ds in dashboard_slots:
+        ds.rueckmeldung = antworten.get(ds.id)
 
     # Build 7-day overview
     days: list[DayPlan] = []
@@ -518,30 +531,8 @@ def _build_dashboard_state(target_date: date, db: Session) -> DashboardState:
         day_status=day_status,
         nutrient_deficits=nutrient_deficits,
         tagesziel=tagesziel_grund or None,
+        haushalt_personen=(ProfileService(db).get_or_create().haushalt_personen or 1),
     )
-
-
-def _get_shopping_info(db: Session) -> ShoppingInfo:
-    """Get current open shopping list as ShoppingInfo."""
-    sl = db.execute(
-        select(ShoppingList)
-        .where(ShoppingList.status == "open")
-        .order_by(ShoppingList.created_at.desc())
-        .limit(1)
-    ).scalar_one_or_none()
-    if not sl:
-        return ShoppingInfo()
-
-    lines = []
-    for line in sl.lines:
-        ing = db.get(Ingredient, line.ingredient_id)
-        lines.append(ShoppingLine(
-            ingredient=ing.name_canonical if ing else f"#{line.ingredient_id}",
-            amount=line.needed_amount,
-            unit=line.unit,
-            reasons=line.reason_codes,
-        ))
-    return ShoppingInfo(lines=lines)
 
 
 def _build_supplement_hints(
@@ -629,9 +620,25 @@ def _get_supplements(
 # ---------------------------------------------------------------------------
 
 
+@router.get("/katalog/vault")
+def katalog_vault_stand():
+    """Letzter Abgleich mit dem Rezept-Vault: Ergebnis, Befunde, Zahlen."""
+    from app.services import rezept_vault
+
+    return rezept_vault.stand
+
+
 @router.get("/dashboard/{target_date}", response_model=DashboardState)
 def get_dashboard(target_date: date, db: Session = Depends(get_db)):
-    return _build_dashboard_state(target_date, db)
+    """Nur lesen. Wer planen will, nimmt den POST daneben."""
+    return _build_dashboard_state(target_date, db, planen=False)
+
+
+@router.post("/dashboard/{target_date}", response_model=DashboardState)
+def post_dashboard(target_date: date, db: Session = Depends(get_db)):
+    """Wie der GET, plant aber vorher die naechsten Tage (bereits geplante
+    bleiben). Die App ruft das beim Oeffnen und beim Tageswechsel."""
+    return _build_dashboard_state(target_date, db, planen=True)
 
 
 def _fetch_fitness_context(target_date: date) -> dict:
@@ -653,7 +660,7 @@ def _nutrition_dump(n) -> dict:
 @router.get("/day-coach/{target_date}")
 def get_day_coach(target_date: date, db: Session = Depends(get_db)):
     """Cross-service day coach: MealPrep + Lager + Kalender + Fitness."""
-    dashboard = _build_dashboard_state(target_date, db)
+    dashboard = _build_dashboard_state(target_date, db, planen=False)
     kalender = KalenderAdapter()
     lager = LagerAdapter()
     fitness = _fetch_fitness_context(target_date)
@@ -684,9 +691,9 @@ def get_day_coach(target_date: date, db: Session = Depends(get_db)):
 
     actions: list[str] = []
     if needs_packed_lunch and not any(s.slot_type == "packed_lunch" and s.recipe for s in dashboard.slots):
-        actions.append("Mitnahme fuer den Arbeitstag einplanen.")
+        actions.append("Mitnahme für den Arbeitstag einplanen.")
     if has_training and not completed_training:
-        actions.append("Vor dem Training eine leichte Mahlzeit mit Protein und gut vertraeglichen Kohlenhydraten lassen.")
+        actions.append("Vor dem Training eine leichte Mahlzeit mit Protein und gut verträglichen Kohlenhydraten lassen.")
     if remaining["protein_g"] > 40:
         actions.append(f"Noch etwa {remaining['protein_g']:.0f} g Protein offen.")
     if planned_coverage < 0.85:
@@ -701,7 +708,7 @@ def get_day_coach(target_date: date, db: Session = Depends(get_db)):
             "Ruhetag: weniger Kohlenhydrate als an Trainingstagen."
         )
     if not actions:
-        actions.append("Plan steht. Naechste Mahlzeit wie geplant essen.")
+        actions.append("Plan steht. Nächste Mahlzeit wie geplant essen.")
 
     timing: list[dict] = []
     if has_training:
@@ -711,12 +718,12 @@ def get_day_coach(target_date: date, db: Session = Depends(get_db)):
         })
         timing.append({
             "label": "Nach dem Training",
-            "text": "Protein priorisieren und die naechste geplante Mahlzeit nicht ausfallen lassen.",
+            "text": "Protein priorisieren und die nächste geplante Mahlzeit nicht ausfallen lassen.",
         })
     if needs_packed_lunch:
         timing.append({
             "label": "Unterwegs",
-            "text": "Mitnahme einpacken, damit der Plan nicht vom Arbeitstag abhaengt.",
+            "text": "Mitnahme einpacken, damit der Plan nicht vom Arbeitstag abhängt.",
         })
 
     return {
@@ -749,11 +756,9 @@ def get_swap_candidates(slot_id: int, db: Session = Depends(get_db)):
     profile_svc = ProfileService(db)
     profile = profile_svc.get_or_create()
     excluded_ids = set(profile.excluded_ingredient_ids)
-    user_allergens = {a.lower() for a in (profile.allergies + profile.intolerances)}
     engine = MealDecisionEngine(
         db, lager,
         excluded_ingredient_ids=excluded_ids,
-        user_allergens=user_allergens,
     )
 
     phase = db.execute(
@@ -798,6 +803,7 @@ def get_swap_candidates(slot_id: int, db: Session = Depends(get_db)):
             cook_time_min=r.cook_time_min,
             nutrition=NutritionInfo(**{k: np.get(k, 0) for k in ["kcal", "protein_g", "carbs_g", "fat_g", "fiber_g"]}),
             tags=r.tags,
+            bild_url=bilder.adresse(r),
             score=c["score"],
             feasible=c["feasible"],
             missing_ingredients=[
@@ -837,75 +843,41 @@ def swap_slot(slot_id: int, body: SwapRequest, db: Session = Depends(get_db)):
     slot.pinned = True
     db.commit()
 
-    # Auto-refresh shopping
-    lager = LagerAdapter()
-    try:
-        shopping_svc = ShoppingService(db, lager)
-        shopping_svc.auto_refresh(slot.date)
-    except Exception as exc:
-        log.warning("Failed to refresh shopping after swap: %s", exc)
 
-    return _build_dashboard_state(slot.date, db)
+    return _build_dashboard_state(slot.date, db, planen=True)
+
+
+class PersonenAn(BaseModel):
+    personen: int = Field(ge=1, le=8)
+
+
+@router.post("/slots/{slot_id}/personen", response_model=DashboardState)
+def slot_personen(slot_id: int, body: PersonenAn, db: Session = Depends(get_db)):
+    """Diese Mahlzeit fuer so viele Personen, von Hand und damit fest."""
+    from app.services import haushalt
+
+    slot = db.get(MealSlot, slot_id)
+    if not slot:
+        raise DomainError("Meal-Slot nicht gefunden", {"slot_id": slot_id})
+    if slot.status == "eaten":
+        raise DomainError("Schon gegessen, die Menge ist abgebucht")
+    haushalt.setzen(slot, body.personen)
+    db.commit()
+    PlanningService(db, LagerAdapter(), KalenderAdapter()).update_feasibility(slot.date)
+    return _build_dashboard_state(slot.date, db, planen=False)
 
 
 @router.post("/slots/{slot_id}/commit", response_model=DashboardState)
 def commit_slot(slot_id: int, db: Session = Depends(get_db)):
+    from app.services.essen import slot_essen
+
     slot = db.get(MealSlot, slot_id)
     if not slot:
         raise DomainError("Meal-Slot nicht gefunden", {"slot_id": slot_id})
-    if not slot.planned_recipe_id:
-        raise DomainError("Kein Rezept geplant fuer diesen Slot")
-
-    recipe = db.get(Recipe, slot.planned_recipe_id)
-    if not recipe:
-        raise DomainError("Rezept nicht gefunden")
-
-    # Consume from Lager (best effort)
     lager = LagerAdapter()
-    ri_rows = list(
-        db.execute(
-            select(RecipeIngredient).where(
-                RecipeIngredient.recipe_id == recipe.id
-            )
-        ).scalars().all()
-    )
-
-    try:
-        consume_items = []
-        for ri in ri_rows:
-            if ri.optional_bool:
-                continue
-            ing = db.get(Ingredient, ri.ingredient_id)
-            if not ing or not ing.lager_product_id:
-                continue
-            consume_items.append({
-                "product_id": ing.lager_product_id,
-                "amount": ri.amount,
-                "unit": ri.unit,
-            })
-        if consume_items:
-            lager.consume_recipe(
-                ingredients=consume_items,
-                source="mealprep",
-                ref_type="recipe",
-                ref_id=recipe.id,
-            )
-    except Exception as exc:
-        log.warning("Failed to consume from Lager: %s", exc)
-
-    # Track intake
-    n = recipe.nutrition_per_portion or {}
-    intake = IntakeItem(
-        source_type="RECIPE_PORTION",
-        source_id=slot.planned_recipe_id,
-        amount=1,
-        unit="portion",
-        meal_slot_id=slot.id,
-    )
-    intake.nutrients = dict(n)
-    db.add(intake)
-
-    slot.status = "eaten"
+    if not slot_essen(db, slot, lager):
+        # Schon gegessen: nichts doppelt abbuchen, einfach den Stand zeigen.
+        return _build_dashboard_state(slot.date, db, planen=False)
     db.commit()
 
     # Refresh feasibility for all planned dates (stock has changed)
@@ -918,14 +890,8 @@ def commit_slot(slot_id: int, db: Session = Depends(get_db)):
     except Exception as exc:
         log.warning("Feasibility-Refresh nach Commit fehlgeschlagen: %s", exc)
 
-    # Auto-refresh shopping
-    try:
-        shopping_svc = ShoppingService(db, lager)
-        shopping_svc.auto_refresh(slot.date)
-    except Exception as exc:
-        log.warning("Failed to refresh shopping after commit: %s", exc)
 
-    return _build_dashboard_state(slot.date, db)
+    return _build_dashboard_state(slot.date, db, planen=True)
 
 
 @router.post("/plan/{target_date}", response_model=DashboardState)
@@ -934,7 +900,7 @@ def plan_day(target_date: date, db: Session = Depends(get_db)):
     kalender = KalenderAdapter()
     svc = PlanningService(db, lager, kalender)
     svc.plan_day(target_date)
-    return _build_dashboard_state(target_date, db)
+    return _build_dashboard_state(target_date, db, planen=True)
 
 
 @router.post("/replan/{target_date}", response_model=DashboardState)
@@ -943,7 +909,7 @@ def replan_day(target_date: date, db: Session = Depends(get_db)):
     kalender = KalenderAdapter()
     svc = PlanningService(db, lager, kalender)
     svc.replan_day(target_date)
-    return _build_dashboard_state(target_date, db)
+    return _build_dashboard_state(target_date, db, planen=True)
 
 
 # ---------------------------------------------------------------------------
@@ -1045,7 +1011,7 @@ def log_adhoc_intake(
     db.add(intake)
     db.commit()
 
-    return _build_dashboard_state(d, db)
+    return _build_dashboard_state(d, db, planen=True)
 
 
 @router.delete("/intake/{intake_id}", response_model=DashboardState)
@@ -1058,7 +1024,7 @@ def delete_adhoc_intake(
     if not item:
         raise DomainError("Intake nicht gefunden", {"id": intake_id})
     if item.meal_slot_id is not None:
-        raise DomainError("Slot-gebundene Intakes koennen nicht direkt geloescht werden")
+        raise DomainError("Slot-gebundene Intakes können nicht direkt gelöscht werden")
 
     # Determine date from timestamp for dashboard rebuild
     d = item.timestamp.date() if item.timestamp else date.today()
@@ -1066,7 +1032,7 @@ def delete_adhoc_intake(
     db.delete(item)
     db.commit()
 
-    return _build_dashboard_state(d, db)
+    return _build_dashboard_state(d, db, planen=True)
 
 
 # ---------------------------------------------------------------------------

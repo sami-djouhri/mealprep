@@ -11,7 +11,7 @@
 # Installation aus (kein Netz), bricht der Lauf ab, statt stillschweigend
 # weniger Tests zu sammeln.
 #
-# Erwartung: "135 passed" oder mehr (Stand 2026-10-24). Laeuft eine kleinere
+# Erwartung: "179 passed" oder mehr (Stand 2026-11-03). Laeuft eine kleinere
 # Zahl durch, wurde ein Modul still uebersprungen. Das ist nicht als gruen zu
 # verbuchen.
 set -euo pipefail
@@ -29,6 +29,7 @@ fi
 exec docker run --rm --user 0:0 \
   -v "$PWD/tests:/app/tests:ro" \
   -v "$PWD/app:/app/app:ro" \
+  -v "$PWD/../wissen-rezepte/bestand:/app/rezepte:ro" \
   -w /app \
   -e PYTHONPATH=/tmp/p:/app \
   "$IMAGE" \

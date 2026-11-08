@@ -1,4 +1,14 @@
-"""Shopping service: generates shopping lists from planned meals + stock rules.
+"""Fehlende Zutaten aus dem Essensplan, als Auskunft fuer die Einkaufsliste.
+
+Bis 2026-11-01 baute dieser Dienst bei jeder Planaenderung eine eigene,
+gespeicherte Einkaufsliste (gemessen: 32 Listen, 621 Zeilen, keine einzige je
+abgehakt). Entscheid 2026-11-01: die Liste geht im eigenen Dienst
+``einkaufsliste`` auf (docker/einkaufsliste/RICHTUNG.md). Hier bleibt nur die
+Rechnung, und sie speichert nichts mehr: ``GET /api/einkauf/fehlend``.
+
+Die Vorschlaege des Lagers (Mindestbestand, Wochenverbrauch) liest die
+Einkaufsliste selbst beim Lager. Sie stehen deshalb hier nicht mehr drin,
+sonst kaemen sie doppelt.
 
 Uses LagerAdapter for inventory availability instead of local StockBatch.
 """
@@ -6,20 +16,18 @@ Uses LagerAdapter for inventory availability instead of local StockBatch.
 from __future__ import annotations
 
 import logging
-import os
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.domain import DomainError
+from app.services import haushalt
 from app.models import (
     Ingredient,
     MealSlot,
+    Recipe,
     RecipeIngredient,
-    ShoppingList,
-    ShoppingListLine,
     ShoppingRule,
 )
 from app.schemas import StrategicInfo
@@ -27,72 +35,63 @@ from app.services.lager_adapter import LagerAdapter, LagerUnavailable
 
 log = logging.getLogger(__name__)
 
-#: Grund fuer Zeilen, die aus lagers eigener Vorschlagsrechnung stammen
-#: (Mindestbestand, Wochenverbrauch, baldiges Ablaufdatum) und nicht aus einem
-#: geplanten Rezept. Das ist Wissen, das nur lager hat: es kennt den Verbrauch
-#: auch dann, wenn diese Woche kein Gericht die Zutat anfordert.
-REASON_LAGER = "LAGER_VORSCHLAG"
-
-# Keep only the newest N closed shopping lists per owner. Closed lists are never
-# read back (get_current() returns only the open list), so without this they
-# accumulate unbounded: auto_refresh() creates one on every plan mutation.
-CLOSED_LIST_KEEP = max(int(os.environ.get("SHOPPING_LIST_CLOSED_KEEP", "30")), 0)
-
 
 class ShoppingService:
     def __init__(self, db: Session, lager: LagerAdapter | None = None):
         self.db = db
         self.lager = lager or LagerAdapter()
 
-    def generate_for_window(
-        self, date_from: date, days_ahead: int = 3
-    ) -> ShoppingList:
-        """Neue Einkaufsliste erzeugen. Es gibt immer genau EINE offene.
+    def fehlende_zutaten(self, date_from: date, days_ahead: int = 7,
+                         nur_gewaehlt: bool = False) -> list[dict]:
+        """Was den geplanten Gerichten im Fenster fehlt, gegen den Bestand.
 
-        Diese Methode liess die alte offene Liste frueher stehen, und danach
-        war die Einkaufsliste tot: `get_current()` erwartet hoechstens eine
-        offene und warf `MultipleResultsFound`, also lieferten `/shopping/current`
-        und die Ansicht darunter 500. Zweimal „erzeugen" genuegte, und die App
-        selbst war die einzige Quelle des Zustands. `auto_refresh()` machte es
-        von Anfang an richtig; der Unterschied zwischen beiden Wegen war kein
-        Entwurf, sondern ein Versehen - deshalb geht es jetzt durch dieselbe
-        Stelle, statt das Schliessen ein zweites Mal hinzuschreiben.
-        """
-        return self.auto_refresh(date_from, days_ahead)
+        Eine Zeile je Zutat: ``ingredient_id``, ``needed_amount`` (Fehlmenge
+        nach Bestandsabzug), ``bedarf_brutto``, ``unit``, ``suggested_packs``,
+        ``reason_codes``, ``lager_product_id``, ``gerichte`` (Rezeptnamen) und
+        ``gerichte_tage`` (je Rezeptname die Tage im Fenster, ISO).
 
-    def _generate_no_commit(
-        self, date_from: date, days_ahead: int = 3
-    ) -> ShoppingList:
-        """Build a new ShoppingList and flush (but don't commit).
+        ``nur_gewaehlt``: nur Slots, die jemand gewaehlt hat (``pinned``), und
+        ohne die Mindestregeln dieses Dienstes (siehe Stufe 2).
+        Entscheid 2026-11-08: der Nachtplan fuellt jeden Tag fuenf
+        Slots von selbst, und die Einkaufsliste kaufte dafuer ein (22 Bananen,
+        43 Eier), obwohl in sieben Tagen kein Gericht gewaehlt war.
 
         Der Bestand wird **einmal** geholt und dann aus dem Schnappschuss
-        beantwortet. Vorher rief diese Methode einmal je Zutat an, und bei 47
+        beantwortet. Vorher rief diese Rechnung einmal je Zutat an, und bei 47
         Zutaten lief sie damit in lagers Deckel von 60 Anfragen je Minute.
         Die abgewiesenen Aufrufe kamen als 429 zurueck, ``get_available``
         machte daraus eine 0, und die Liste entstand aus lauter Nullen: alles
         zu kaufen, nichts vorhanden. Sie sah dabei voellig unauffaellig aus.
 
-        Laesst sich der Bestand nicht messen, wird **keine** Liste gebaut.
+        Laesst sich der Bestand nicht messen, wirft sie ``LagerUnavailable``.
         Eine Liste aus unbekanntem Bestand ist schlechter als keine: sie
         sieht aus wie eine Auskunft.
         """
+        try:
+            return self._fehlende_zutaten(date_from, days_ahead, nur_gewaehlt)
+        finally:
+            self.lager.schnappschuss_verwerfen()
+
+    def _fehlende_zutaten(self, date_from: date, days_ahead: int,
+                          nur_gewaehlt: bool = False) -> list[dict]:
         if self.lager.available and not self.lager.schnappschuss_laden(erneuern=True):
             raise LagerUnavailable(
                 "Bestand nicht messbar. Eine Einkaufsliste aus unbekanntem "
-                "Bestand waere eine Behauptung, keine Auskunft."
+                "Bestand wäre eine Behauptung, keine Auskunft."
             )
         date_to = date_from + timedelta(days=days_ahead)
 
         # 1) Gather requirements from planned meals
+        bedingungen = [
+            MealSlot.date >= date_from,
+            MealSlot.date < date_to,
+            MealSlot.planned_recipe_id.isnot(None),
+            MealSlot.status != "eaten",
+        ]
+        if nur_gewaehlt:
+            bedingungen.append(MealSlot.pinned.is_(True))
         planned_slots = list(
-            self.db.execute(
-                select(MealSlot).where(
-                    MealSlot.date >= date_from,
-                    MealSlot.date < date_to,
-                    MealSlot.planned_recipe_id.isnot(None),
-                    MealSlot.status != "eaten",
-                )
-            ).scalars().all()
+            self.db.execute(select(MealSlot).where(*bedingungen)).scalars().all()
         )
 
         required: dict[int, dict] = {}  # ingredient_id -> {amount, unit, reasons, lager_product_id}
@@ -112,8 +111,11 @@ class ShoppingService:
                     "amount": 0.0, "unit": ri.unit, "reasons": set(),
                     "lager_product_id": ing.lager_product_id if ing else None,
                 })
-                entry["amount"] += ri.amount
+                # Fuer alle, die an diesem Slot mitessen (app/services/haushalt.py)
+                entry["amount"] += ri.amount * haushalt.faktor(slot)
                 entry["reasons"].add("MISSING_FOR_PLAN")
+                entry.setdefault("rezepte", set()).add(slot.planned_recipe_id)
+                entry.setdefault("termine", set()).add((slot.planned_recipe_id, slot.date))
 
         # 2) Check shopping rules for min stock
         #
@@ -125,7 +127,13 @@ class ShoppingService:
         # 2026-09-13 keine einzige Zutat mit dem Lager verknuepft war und
         # `avail` deshalb ueberall 0 lieferte. `required` fuehrt jetzt
         # durchweg den ROHEN Bedarf, abgezogen wird genau einmal in Stufe 3.
-        rules = list(self.db.execute(select(ShoppingRule)).scalars().all())
+        #
+        # Mit ``nur_gewaehlt`` nicht: die sieben Regeln stammen aus den
+        # Startdaten (Initial Commit), niemand hat sie gesetzt, und auf der
+        # Einkaufsliste standen sie als "fuer den Essensplan". Der Mindestbestand
+        # gehoert ans Lager-Produkt (einkaufsliste/RICHTUNG.md).
+        rules = [] if nur_gewaehlt else list(
+            self.db.execute(select(ShoppingRule)).scalars().all())
         for rule in rules:
             ing = self.db.get(Ingredient, rule.ingredient_id)
             lager_pid = ing.lager_product_id if ing else None
@@ -158,6 +166,9 @@ class ShoppingService:
                 "unit": req["unit"],
                 "suggested_packs": packs,
                 "reason_codes": sorted(req["reasons"]),
+                "lager_product_id": req.get("lager_product_id"),
+                "gerichte": self._gerichte(req.get("rezepte")),
+                "gerichte_tage": self._gerichte_tage(req.get("termine")),
             })
             already_listed.add(ing_id)
 
@@ -191,325 +202,32 @@ class ShoppingService:
                             "unit": req["unit"],
                             "suggested_packs": packs,
                             "reason_codes": ["LOW_RUNWAY"],
+                            "lager_product_id": req.get("lager_product_id"),
+                            "gerichte": self._gerichte(req.get("rezepte")),
+                            "gerichte_tage": self._gerichte_tage(req.get("termine")),
                         })
 
-        # 5) Lagers eigene Vorschlaege (Mindestbestand / Wochenverbrauch /
-        #    baldiges Ablaufdatum). Das ist die Quelle, die mealprep bis
-        #    2026-09-13 nicht gelesen hat: lager sieht Bedarf auch dann, wenn
-        #    diese Woche kein geplantes Gericht die Zutat anfordert.
-        #    Nur zuordenbare Vorschlaege zaehlen; was keiner Zutat entspricht,
-        #    bleibt lagers Seite ueberlassen, statt hier eine Zeile ohne
-        #    Rezeptbezug zu erfinden.
-        schon_gelistet = {ld["ingredient_id"] for ld in lines_data}
-        for ld in self._lager_vorschlaege(ausgenommen=schon_gelistet):
-            lines_data.append(ld)
+        return lines_data
 
-        # 6) Persist (flush only, caller decides when to commit)
-        sl = ShoppingList(status="open")
-        self.db.add(sl)
-        self.db.flush()
+    def _gerichte_tage(self, termine: set[tuple[int, date]] | None) -> dict[str, list[str]]:
+        if not termine:
+            return {}
+        namen = dict(self.db.execute(
+            select(Recipe.id, Recipe.name).where(Recipe.id.in_({r for r, _ in termine}))
+        ).all())
+        tage: dict[str, set[date]] = {}
+        for rezept_id, tag in termine:
+            if namen.get(rezept_id):
+                tage.setdefault(namen[rezept_id], set()).add(tag)
+        return {name: [t.isoformat() for t in sorted(ts)] for name, ts in sorted(tage.items())}
 
-        for ld in lines_data:
-            line = ShoppingListLine(
-                shopping_list_id=sl.id,
-                ingredient_id=ld["ingredient_id"],
-                needed_amount=ld["needed_amount"],
-                bedarf_brutto=ld.get("bedarf_brutto"),
-                unit=ld["unit"],
-            )
-            line.suggested_packs = ld["suggested_packs"]
-            line.reason_codes = ld["reason_codes"]
-            self.db.add(line)
-
-        self.db.flush()
-        return sl
-
-    def _lager_vorschlaege(self, ausgenommen: set[int]) -> list[dict]:
-        """Lagers Vorschlaege in Zeilen uebersetzen, soweit zuordenbar."""
-        vorschlaege = self.lager.get_suggestions()
-        if not vorschlaege:
+    def _gerichte(self, rezept_ids: set[int] | None) -> list[str]:
+        if not rezept_ids:
             return []
-
-        # Rueckwaerts: Lager-Produkt -> Zutat. Nur verknuepfte Zutaten koennen
-        # getroffen werden, unverknuepfte sind hier strukturell unsichtbar.
-        nach_produkt: dict[int, Ingredient] = {}
-        for zutat in self.db.execute(
-            select(Ingredient).where(Ingredient.lager_product_id.is_not(None))
-        ).scalars().all():
-            nach_produkt.setdefault(zutat.lager_product_id, zutat)
-
-        gefunden: list[dict] = []
-        for v in vorschlaege:
-            try:
-                pid = int(v["product_id"])
-                menge = float(v.get("suggested_quantity") or 0.0)
-            except (KeyError, TypeError, ValueError):
-                continue
-            zutat = nach_produkt.get(pid)
-            if zutat is None or zutat.id in ausgenommen or menge <= 0.001:
-                continue
-            einheit = str(v.get("unit") or zutat.default_unit)
-            gefunden.append({
-                "ingredient_id": zutat.id,
-                "needed_amount": round(menge, 1),
-                # Bewusst None: lagers Zahl entsteht aus Mindestbestand,
-                # Wochenverbrauch und Ablaufdatum. Sie noch einmal gegen den
-                # Bestand zu halten hiesse, eine Rechnung zu wiederholen,
-                # deren Eingangsdaten mealprep gar nicht hat, und ergaebe fuer
-                # den Fall "laeuft bald ab" immer null: abgezogen wuerde
-                # genau der Vorrat, dessen Verlust der Vorschlag ersetzt.
-                "bedarf_brutto": None,
-                "unit": einheit,
-                "suggested_packs": self._suggest_packs(zutat, menge),
-                "reason_codes": [REASON_LAGER],
-            })
-            ausgenommen.add(zutat.id)
-        return gefunden
-
-    def auto_refresh(self, date_from: date | None = None, days_ahead: int = 3) -> ShoppingList:
-        """Close all open lists and regenerate from current plan + stock rules.
-
-        Uses a single transaction: generate new list first, then close old ones,
-        then commit together. If generation fails, old lists remain open.
-        """
-        date_from = date_from or date.today()
-
-        # Collect IDs of currently open lists before generating
-        old_ids = [
-            sl.id for sl in self.db.execute(
-                select(ShoppingList).where(ShoppingList.status == "open")
-            ).scalars().all()
-        ]
-
-        # Generate new list (flush only, no commit). Scheitert das Messen des
-        # Bestands, bleibt die alte Liste offen stehen: sie ist veraltet, aber
-        # sie ist wenigstens einmal aus echten Zahlen entstanden.
-        try:
-            sl = self._generate_no_commit(date_from, days_ahead)
-        finally:
-            self.lager.schnappschuss_verwerfen()
-
-        # Close old lists (the new one has a different id)
-        for old_id in old_ids:
-            old = self.db.get(ShoppingList, old_id)
-            if old:
-                old.status = "closed"
-
-        self._prune_closed_lists()
-        self.db.commit()
-        return sl
-
-    def _prune_closed_lists(self, keep: int = CLOSED_LIST_KEEP) -> int:
-        """Delete closed shopping lists beyond the newest ``keep`` per owner.
-
-        Bounds unbounded growth: auto_refresh() closes+regenerates a list on every
-        plan mutation, but closed lists are never read again. Children first (no
-        ON DELETE CASCADE). A window subquery drives both deletes so it stays
-        SQL-param-limit-safe for any backlog size. Runs in the caller's
-        transaction (no commit here); steady state removes at most one list.
-        """
-        keep = max(keep, 0)
-        doomed = (
-            "SELECT id FROM (SELECT id, ROW_NUMBER() OVER "
-            "(PARTITION BY owner_sub ORDER BY created_at DESC, id DESC) AS rn "
-            "FROM shopping_list WHERE status = 'closed') WHERE rn > :keep"
-        )
-        self.db.execute(
-            text(f"DELETE FROM shopping_list_line WHERE shopping_list_id IN ({doomed})"),
-            {"keep": keep},
-        )
-        res = self.db.execute(
-            text(f"DELETE FROM shopping_list WHERE id IN ({doomed})"),
-            {"keep": keep},
-        )
-        n = res.rowcount or 0
-        if n:
-            log.info("pruned %d closed shopping lists (keep=%d per owner)", n, keep)
-        return n
-
-    def get_current(self) -> ShoppingList | None:
-        """Die aktuelle Liste, auch wenn versehentlich mehrere offen sind.
-
-        Hier stand `scalar_one_or_none()`, und das ist eine Behauptung ueber
-        die Daten, keine Frage an sie: sobald zwei offene Listen existierten,
-        warf der Lesepfad und die Einkaufsliste war fuer den Nutzer weg (500,
-        nicht etwa eine Liste zu viel). Ein Anzeigeweg darf an einem Zustand,
-        den er vorfindet, nicht sterben - er nimmt die neueste, wofuer die
-        Sortierung ohnehin schon da war. Dass es nur eine geben SOLL, ist die
-        Aufgabe der schreibenden Seite (`auto_refresh`), und dort steht sie.
-        """
-        return self.db.execute(
-            select(ShoppingList)
-            .where(ShoppingList.status == "open")
-            .order_by(ShoppingList.created_at.desc(), ShoppingList.id.desc())
-        ).scalars().first()
-
-    # ----- Abhaken und Restbedarf -----
-
-    def zeilen_mit_restbedarf(self, sl: ShoppingList) -> list[dict]:
-        """Zeilen der Liste, gegen den AKTUELLEN Bestand nachgerechnet.
-
-        Warum beim Abruf und nicht beim Erzeugen: ``generate_for_window``
-        rechnet ``noetig = Bedarf - verfuegbar`` und **speichert** das
-        Ergebnis. Der Bestandsabzug ist damit eine Momentaufnahme vom
-        Erzeugungszeitpunkt. Wer danach von Hand in lager einbucht, sieht die
-        Liste unveraendert und kauft, was schon da ist.
-
-        Der Gegenvorschlag war, bei jeder Bestandsaenderung ``auto_refresh``
-        auszuloesen. Das ist billiger, haengt aber daran, dass kein Ereignis
-        verloren geht - und lager schickt hierher keine Ereignisse. Nachrechnen
-        beim Abruf kann kein Ereignis verpassen, weil es keines braucht.
-
-        Abgezogen wird **genau einmal**, naemlich hier, und deshalb vom
-        ROHEN Bedarf (``bedarf_brutto``). Der erste Anlauf am 2026-09-13 zog
-        vom bereits abgezogenen ``needed_amount`` noch einmal ab; live
-        standen danach elf von dreiundzwanzig Zeilen auf "0 noch noetig",
-        obwohl sie auf der Liste standen. Zwei Abzuege desselben Vorrats
-        sehen aus wie ein gut gefuellter Vorrat.
-
-        ``bedarf_brutto is None`` heisst ausdruecklich "nicht nachrechnen":
-        die Zahl stammt aus lagers eigener Rechnung und wird uebernommen.
-
-        Die gespeicherte Zeile bleibt die Absicht (``geplant``), der
-        nachgerechnete Wert ist die Lage (``noch_noetig``).
-
-        ⚠️ ``bestand_unbekannt`` ist nicht dasselbe wie "nichts da": faellt
-        lager aus, wird NICHT auf null gerechnet, sondern der geplante Wert
-        gezeigt und die Unsicherheit benannt.
-        """
-        bestand = self.lager.bestand_gesamt()
-        nicht_gemessen = bestand is None
-        # Innerhalb einer Liste kann dieselbe Zutat nur einmal vorkommen, aber
-        # der Vorrat wird ueber alle Zeilen desselben Produkts geteilt.
-        verbraucht: dict[tuple[int, str], float] = {}
-
-        zeilen: list[dict] = []
-        for line in sorted(sl.lines, key=lambda x: x.id):
-            zutat = self.db.get(Ingredient, line.ingredient_id)
-            pid = zutat.lager_product_id if zutat else None
-            schluessel = (pid, line.unit) if pid else None
-
-            brutto = line.bedarf_brutto
-            if line.gekauft_am is not None:
-                noch_noetig = 0.0
-                unbekannt = False
-            elif brutto is None or schluessel is None or nicht_gemessen:
-                # Drei verschiedene Gruende, denselben Wert zu zeigen:
-                # lagers eigene Zahl wird nicht nachgerechnet, eine nicht
-                # verknuepfte Zutat hat keinen Bestand zum Gegenrechnen, und
-                # ein ausgefallenes Lager ist keine Messung. Nur der letzte
-                # Fall ist eine Unsicherheit.
-                noch_noetig = line.needed_amount
-                unbekannt = nicht_gemessen and schluessel is not None and brutto is not None
-            else:
-                frei = bestand.get(schluessel, 0.0) - verbraucht.get(schluessel, 0.0)
-                genommen = max(0.0, min(frei, brutto))
-                verbraucht[schluessel] = verbraucht.get(schluessel, 0.0) + genommen
-                noch_noetig = max(0.0, brutto - genommen)
-                unbekannt = False
-
-            zeilen.append({
-                "id": line.id,
-                "ingredient_id": line.ingredient_id,
-                "ingredient_name": zutat.name_canonical if zutat else "",
-                "geplant": round(line.needed_amount, 1),
-                "bedarf_brutto": round(brutto, 1) if brutto is not None else None,
-                "noch_noetig": round(noch_noetig, 1),
-                "unit": line.unit,
-                "suggested_packs": line.suggested_packs,
-                "reason_codes": line.reason_codes,
-                "gekauft_am": line.gekauft_am,
-                "gekaufte_menge": line.gekaufte_menge,
-                "verknuepft": pid is not None,
-                "bestand_unbekannt": unbekannt,
-            })
-        return zeilen
-
-    def abhaken(
-        self,
-        line_id: int,
-        menge: float | None = None,
-        mhd: str | None = None,
-        ort: str | None = None,
-    ) -> ShoppingListLine:
-        """Eine Zeile als gekauft markieren und in den Bestand buchen.
-
-        Das ist die Stelle, an der sich der Kreis schliesst: bis hierher
-        buchte mealprep beim Kochen ab und nie wieder auf.
-
-        Fehlt die Verknuepfung zur Lager-Seite, wird **nicht** stillschweigend
-        nur der Haken gesetzt. Ein Haken ohne Buchung saehe aus wie ein
-        geschlossener Kreis und waere keiner.
-        """
-        line = self.db.get(ShoppingListLine, line_id)
-        if line is None:
-            raise DomainError("Einkaufszeile nicht gefunden", {"line_id": line_id})
-        if line.gekauft_am is not None:
-            raise DomainError(
-                "Zeile ist bereits abgehakt",
-                {"line_id": line_id, "gekauft_am": line.gekauft_am.isoformat()},
-            )
-
-        zutat = self.db.get(Ingredient, line.ingredient_id)
-        if zutat is None or not zutat.lager_product_id:
-            raise DomainError(
-                "Zutat ist nicht mit einem Lager-Produkt verknuepft. "
-                "Ohne diese Verbindung gibt es keinen Bestand, in den gebucht "
-                "werden koennte.",
-                {
-                    "line_id": line_id,
-                    "ingredient_id": line.ingredient_id,
-                    "ingredient_name": zutat.name_canonical if zutat else "",
-                    "hinweis": "GET /inventory/lager-abgleich schlaegt Paare vor",
-                },
-            )
-
-        gekauft = line.needed_amount if menge is None else float(menge)
-        if gekauft <= 0:
-            raise DomainError(
-                "Gekaufte Menge muss groesser als null sein",
-                {"line_id": line_id, "menge": gekauft},
-            )
-
-        eintrag = self.lager.einbuchen(
-            product_id=zutat.lager_product_id,
-            menge=gekauft,
-            unit=line.unit,
-            mhd=mhd,
-            ort=ort,
-            notiz=f"Einkaufsliste #{line.shopping_list_id}",
-        )
-
-        line.gekauft_am = datetime.now()
-        line.gekaufte_menge = round(gekauft, 2)
-        line.lager_stock_entry_id = eintrag.get("id") if isinstance(eintrag, dict) else None
-        self.db.commit()
-        self.db.refresh(line)
-        return line
-
-    def haken_zuruecknehmen(self, line_id: int) -> ShoppingListLine:
-        """Einen Haken zuruecknehmen und den erzeugten Bestandseintrag loeschen.
-
-        Entfernt wird genau der gemerkte Eintrag, nichts Gesuchtes. Ist er im
-        Lager schon weg (von Hand geloescht, verbraucht), gilt der Haken
-        trotzdem als zurueckgenommen: der Zustand, den diese Zeile
-        beschreiben soll, ist dann ohnehin nicht mehr ihrer.
-        """
-        line = self.db.get(ShoppingListLine, line_id)
-        if line is None:
-            raise DomainError("Einkaufszeile nicht gefunden", {"line_id": line_id})
-        if line.gekauft_am is None:
-            raise DomainError("Zeile ist nicht abgehakt", {"line_id": line_id})
-
-        if line.lager_stock_entry_id:
-            self.lager.einbuchung_zuruecknehmen(line.lager_stock_entry_id)
-
-        line.gekauft_am = None
-        line.gekaufte_menge = None
-        line.lager_stock_entry_id = None
-        self.db.commit()
-        self.db.refresh(line)
-        return line
+        namen = self.db.execute(
+            select(Recipe.name).where(Recipe.id.in_(rezept_ids))
+        ).scalars().all()
+        return sorted(n for n in namen if n)
 
     def compute_strategic_info(
         self, date_from: date, days_ahead: int = 3
@@ -549,7 +267,8 @@ class ShoppingService:
                 if ri.optional_bool:
                     continue
                 ing_meals[ri.ingredient_id] = ing_meals.get(ri.ingredient_id, 0) + 1
-                ing_total[ri.ingredient_id] = ing_total.get(ri.ingredient_id, 0) + ri.amount
+                ing_total[ri.ingredient_id] = (ing_total.get(ri.ingredient_id, 0)
+                                               + ri.amount * haushalt.faktor(slot))
                 ing_unit[ri.ingredient_id] = ri.unit
 
         result: dict[int, StrategicInfo] = {}
@@ -581,7 +300,7 @@ class ShoppingService:
             if primary_nutrient and impact_days >= 2:
                 hint = f"Mit {total_amount:.0f}{unit} {name} deckst du {impact_days:.0f} Tage {primary_nutrient}bedarf"
             elif meals_count > 1:
-                hint = f"Fuer {meals_count} geplante Mahlzeiten benoetigt"
+                hint = f"Für {meals_count} geplante Mahlzeiten benötigt"
 
             result[ing_id] = StrategicInfo(
                 impact_days=round(impact_days, 1),
@@ -644,7 +363,7 @@ class ShoppingService:
                     "name": ing.name_canonical if ing else f"#{ri.ingredient_id}",
                     "category": ing.category if ing else None,
                 })
-                entry["amount"] += ri.amount
+                entry["amount"] += ri.amount * haushalt.faktor(slot)
 
         # Build result with stock comparison
         result: list[dict] = []

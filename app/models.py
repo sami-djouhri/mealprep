@@ -8,6 +8,7 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Integer,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
@@ -73,22 +74,19 @@ class Ingredient(Base):
     shelf_life_type: Mapped[str] = mapped_column(String(20), default="MHD")
     synonyms_json: Mapped[str | None] = mapped_column(Text)
 
-    # Allergen tags (comma-separated EU14: gluten, krebstiere, eier, fisch,
-    # erdnuesse, soja, laktose, schalen, sellerie, senf, sesam, sulfite, lupine, weichtiere)
+    # Stillgelegt (Entscheid 2026-10-24: keine Allergien im Haushalt).
+    # Die Spalte bleibt, damit kein Schema-Umbau noetig ist; gelesen und
+    # geschrieben wird sie nicht mehr. Stand bei der Stilllegung: 0 von 52 gesetzt.
     allergens_json: Mapped[str | None] = mapped_column(Text)
 
     # Lager integration: maps this ingredient to a product in the Lager service
     lager_product_id: Mapped[int | None] = mapped_column(Integer)
 
+    # Feste Kennung der Notiz im Rezept-Vault (app/services/rezept_vault.py).
+    # NULL heisst: nur in der App angelegt, etwa aus einem Lager-Produkt.
+    kennung: Mapped[str | None] = mapped_column(String(100), unique=True)
+
     # convenience
-    @property
-    def allergens(self) -> list[str]:
-        return _json_load(self.allergens_json) or []
-
-    @allergens.setter
-    def allergens(self, val: list[str]):
-        self.allergens_json = _json_default(val)
-
     @property
     def nutrition_per_100(self) -> dict:
         return _json_load(self.nutrition_per_100_json) or {}
@@ -131,6 +129,17 @@ class Recipe(Base):
     nutrition_per_portion_json: Mapped[str | None] = mapped_column(Text)
     instructions: Mapped[str | None] = mapped_column(Text)
 
+    # Aus dem Rezept-Vault: Kennung der Notiz, die Techniken und die Geraete,
+    # die sie zusammen brauchen. Private Rezepte haben keine Kennung.
+    kennung: Mapped[str | None] = mapped_column(String(100), unique=True)
+    techniken_json: Mapped[str | None] = mapped_column(Text)
+    geraete_json: Mapped[str | None] = mapped_column(Text)
+    # Bild aus dem Vault: {"datei", "quelle", "urheber", "lizenz"}, die Datei
+    # liegt unter bilder/ im Vault. Ein eigenes Foto steht in RezeptFoto.
+    bild_json: Mapped[str | None] = mapped_column(Text)
+    # Weitere Namen aus dem Vault (JSON-Liste), die Suche findet das Rezept auch darunter.
+    aliases_json: Mapped[str | None] = mapped_column(Text)
+
     ingredients: Mapped[list["RecipeIngredient"]] = relationship(back_populates="recipe")
 
     @property
@@ -140,6 +149,28 @@ class Recipe(Base):
     @tags.setter
     def tags(self, val: list[str]):
         self.tags_json = _json_default(val)
+
+    @property
+    def techniken(self) -> list[str]:
+        return _json_load(self.techniken_json) or []
+
+    @property
+    def geraete(self) -> list[str]:
+        return _json_load(self.geraete_json) or []
+
+    @property
+    def bild(self) -> dict | None:
+        return _json_load(self.bild_json) or None
+
+    @property
+    def aliases(self) -> list[str]:
+        """Weitere Namen desselben Gerichts (Vault-Feld ``aliases``)."""
+        return _json_load(self.aliases_json) or []
+
+    @property
+    def aus_vault(self) -> bool:
+        """Katalogrezept aus dem Rezept-Vault: dort gepflegt, hier nur gelesen."""
+        return self.owner_sub is None and self.kennung is not None
 
     @property
     def nutrition_per_portion(self) -> dict:
@@ -190,6 +221,10 @@ class GoalPhase(Base):
     macro_targets_json: Mapped[str | None] = mapped_column(Text)
     scoring_weights_json: Mapped[str | None] = mapped_column(Text)
     is_active: Mapped[bool] = mapped_column(Boolean, default=False)
+    #: ``defizit`` | ``aufbau`` | ``halten``. Fuehrt die Zielrichtung
+    #: (Entscheid 2026-10-24, Migration 0014). NULL: wie vor der Migration
+    #: aus ``target_weight_kg`` gegen ``weight_kg``.
+    richtung: Mapped[str | None] = mapped_column(String(20))
 
     @property
     def macro_targets(self) -> dict:
@@ -237,27 +272,39 @@ class UserProfile(Base):
     body_fat_pct: Mapped[float | None] = mapped_column(Float)
     activity_level: Mapped[str] = mapped_column(String(20), nullable=False, default="moderate")
     waist_cm: Mapped[float | None] = mapped_column(Float)
+    # Stillgelegt wie ``Ingredient.allergens_json`` (Entscheid
+    # 2026-10-24). Stand bei der Stilllegung: in 0 Profilen gesetzt.
     allergies_json: Mapped[str | None] = mapped_column(Text)
     intolerances_json: Mapped[str | None] = mapped_column(Text)
     target_weight_kg: Mapped[float | None] = mapped_column(Float)
     kcal_target_override: Mapped[int | None] = mapped_column(Integer)
     excluded_ingredient_ids_json: Mapped[str | None] = mapped_column(Text)
+    # Kuechen-Filter: Geraete (Namen aus dem Rezept-Vault), die fehlen.
+    fehlende_geraete_json: Mapped[str | None] = mapped_column(Text)
 
     @property
-    def allergies(self) -> list[str]:
-        return _json_load(self.allergies_json) or []
+    def fehlende_geraete(self) -> list[str]:
+        return _json_load(self.fehlende_geraete_json) or []
 
-    @allergies.setter
-    def allergies(self, val: list[str]):
-        self.allergies_json = _json_default(val)
+    @fehlende_geraete.setter
+    def fehlende_geraete(self, val: list[str]):
+        self.fehlende_geraete_json = _json_default(sorted(set(val)))
+
+    # Haushalt (Owner 2026-11-03: zwei Personen, einer bedient). Wie viele
+    # essen mit, und welche Mahlzeit gilt fuer alle (app/services/haushalt.py).
+    haushalt_personen: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    # Probierliste (Owner 2026-11-06): so viele „kenn ich nicht"-Gerichte streut
+    # der Planer je Woche ein, 0 schaltet es ab.
+    probier_pro_woche: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    zu_zweit_json: Mapped[str | None] = mapped_column(Text)
 
     @property
-    def intolerances(self) -> list[str]:
-        return _json_load(self.intolerances_json) or []
+    def zu_zweit(self) -> dict[str, str]:
+        return _json_load(self.zu_zweit_json) or {}
 
-    @intolerances.setter
-    def intolerances(self, val: list[str]):
-        self.intolerances_json = _json_default(val)
+    @zu_zweit.setter
+    def zu_zweit(self, val: dict[str, str]):
+        self.zu_zweit_json = _json_default(val)
 
     @property
     def excluded_ingredient_ids(self) -> list[int]:
@@ -287,6 +334,11 @@ class MealSlot(Base):
     pinned: Mapped[bool] = mapped_column(Boolean, default=False)
     feasibility_status: Mapped[str] = mapped_column(String(20), default="unknown")
     missing_ingredients_json: Mapped[str | None] = mapped_column(Text)
+    # Fuer wie viele gekocht wird. Lager, Machbarkeit und Einkauf rechnen
+    # damit, die Makros nicht (die zaehlen nur die eigene Portion).
+    personen: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    # Von Hand gesetzt: eine geaenderte Haushaltsregel laesst sie stehen.
+    personen_fest: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
 
     planned_recipe: Mapped["Recipe | None"] = relationship()
 
@@ -364,67 +416,6 @@ class ShoppingRule(Base):
     ingredient: Mapped["Ingredient"] = relationship()
 
 
-class ShoppingList(Base):
-    __tablename__ = "shopping_list"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    owner_sub: Mapped[str] = _owner_col()
-    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
-    status: Mapped[str] = mapped_column(String(20), default="open")
-
-    lines: Mapped[list["ShoppingListLine"]] = relationship(back_populates="shopping_list")
-
-
-class ShoppingListLine(Base):
-    __tablename__ = "shopping_list_line"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    owner_sub: Mapped[str] = _owner_col()
-    shopping_list_id: Mapped[int] = mapped_column(ForeignKey("shopping_list.id"), nullable=False)
-    ingredient_id: Mapped[int] = mapped_column(ForeignKey("ingredient.id"), nullable=False)
-    needed_amount: Mapped[float] = mapped_column(Float, nullable=False)
-    unit: Mapped[str] = mapped_column(String(20), default="g")
-    suggested_packs_json: Mapped[str | None] = mapped_column(Text)
-    reason_codes_json: Mapped[str | None] = mapped_column(Text)
-
-    # Abhaken (0012). NULL = offen. ``lager_stock_entry_id`` merkt sich den im
-    # Lager erzeugten Eintrag, damit die Ruecknahme genau ihn trifft und nicht
-    # einen gleich aussehenden.
-    gekauft_am: Mapped[datetime | None] = mapped_column(DateTime)
-    gekaufte_menge: Mapped[float | None] = mapped_column(Float)
-    lager_stock_entry_id: Mapped[int | None] = mapped_column(Integer)
-
-    # Der ROHE Bedarf (0013), ohne Abzug des Bestands. ``needed_amount`` ist
-    # der Bedarf minus Bestand ZUM ZEITPUNKT DER ERZEUGUNG; wer den beim
-    # Anzeigen noch einmal gegen den heutigen Bestand haelt, zieht denselben
-    # Vorrat zweimal ab. NULL heisst ausdruecklich "nicht nachrechnen" und
-    # gilt fuer Zeilen aus lagers eigener Vorschlagsrechnung.
-    bedarf_brutto: Mapped[float | None] = mapped_column(Float)
-
-    shopping_list: Mapped["ShoppingList"] = relationship(back_populates="lines")
-    ingredient: Mapped["Ingredient"] = relationship()
-
-    @property
-    def suggested_packs(self) -> list:
-        return _json_load(self.suggested_packs_json) or []
-
-    @suggested_packs.setter
-    def suggested_packs(self, val: list):
-        self.suggested_packs_json = _json_default(val)
-
-    @property
-    def reason_codes(self) -> list[str]:
-        return _json_load(self.reason_codes_json) or []
-
-    @reason_codes.setter
-    def reason_codes(self, val: list[str]):
-        self.reason_codes_json = _json_default(val)
-
-
-# ---------------------------------------------------------------------------
-# Supplements
-# ---------------------------------------------------------------------------
-
 class Supplement(Base):
     __tablename__ = "supplement"
 
@@ -472,3 +463,75 @@ class RecipeHidden(Base):
     # vom Tenant-Scoping gestempelt (STRICT_MODELS in app/tenant.py).
     owner_sub: Mapped[str] = mapped_column(String(128), primary_key=True, server_default=_OWNER)
     recipe_id: Mapped[int] = mapped_column(ForeignKey("recipe.id"), primary_key=True)
+
+
+class RezeptFoto(Base):
+    """Eigenes Foto eines Nutzers zu einem Rezept, geht vor dem Vault-Bild.
+
+    Als WebP in der Zeile, nicht als Datei: so faellt es mit dem Konto
+    (``app/konto.py``) und liegt im selben Backup wie der Rest. Verkleinert und
+    ohne Metadaten (``app/services/bilder.py``), ein Handyfoto traegt sonst den
+    Aufnahmeort mit. Ein Foto je Nutzer und Rezept, ein neues ersetzt das alte.
+    """
+
+    __tablename__ = "rezept_foto"
+
+    owner_sub: Mapped[str] = mapped_column(String(128), primary_key=True, server_default=_OWNER)
+    recipe_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    daten: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    # Kurzer Fingerabdruck fuer die Bildadresse (?v=), damit ein neues Foto
+    # keinen alten Zwischenspeicher trifft.
+    stand: Mapped[str] = mapped_column(String(16), nullable=False)
+    am: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+# ---------------------------------------------------------------------------
+# Abgleich der App
+# ---------------------------------------------------------------------------
+
+class AppOperation(Base):
+    """Jede Operation aus dem Abgleich der App, einmal ausgefuehrt.
+
+    Ohne diese Tabelle bucht ein "gegessen" zweimal im Lager ab, sobald die
+    App nach einem Abbruch denselben Stapel noch einmal schickt. Muster wie
+    ``einkaufsliste/app/models.py`` (Operation).
+    """
+
+    __tablename__ = "app_operation"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    owner_sub: Mapped[str] = _owner_col()
+    art: Mapped[str] = mapped_column(String(30), nullable=False)
+    angewandt_am: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+# ---------------------------------------------------------------------------
+# Vorlieben: Duell und Rueckmeldung nach dem Essen
+# ---------------------------------------------------------------------------
+
+class VorliebeUrteil(Base):
+    """Ein Urteil ueber ein Rezept oder eine Zutat, je Mandant.
+
+    Entscheid 2026-11-03: Duell wie in medien (Rezepte UND Zutaten) und
+    nach dem Essen "oefter/passt/seltener". Gespeichert wird nur das Protokoll;
+    die Wertung rechnet ``app/services/vorliebe.py`` daraus jedes Mal neu, damit
+    ein Rueckgaengig und das Verblassen alter Urteile ohne Nachfuehren stimmen.
+
+    ``a_id``/``b_id`` tragen bewusst keinen Fremdschluessel: ein geloeschtes
+    eigenes Rezept soll an seinen alten Urteilen nicht scheitern, die Rechnung
+    laesst unbekannte Kennungen einfach aus.
+    """
+
+    __tablename__ = "vorliebe_urteil"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    owner_sub: Mapped[str] = _owner_col()
+    ziel: Mapped[str] = mapped_column(String(10), nullable=False)  # rezept | zutat
+    art: Mapped[str] = mapped_column(String(20), nullable=False)
+    a_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    b_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    slot_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    # Kennung der App-Operation: so nimmt die App ein Urteil auch offline
+    # zurueck, ohne die Zeilennummer des Dienstes zu kennen.
+    kennung: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    am: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())

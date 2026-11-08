@@ -210,8 +210,11 @@ def commit_slot(slot_id: int, portions: int = Query(1, ge=1, le=20), db: Session
     slot = db.get(MealSlot, slot_id)
     if not slot:
         raise DomainError("Meal-Slot nicht gefunden", {"slot_id": slot_id})
+    if slot.status == "eaten":
+        # Wie app/services/essen.py: ein zweites Abschicken bucht nicht doppelt ab.
+        raise DomainError("Schon als gegessen gebucht", {"slot_id": slot_id})
     if not slot.planned_recipe_id:
-        raise DomainError("Kein Rezept geplant fuer diesen Slot")
+        raise DomainError("Kein Rezept geplant für diesen Slot")
 
     recipe = db.get(Recipe, slot.planned_recipe_id)
     if not recipe:
@@ -244,7 +247,7 @@ def commit_slot(slot_id: int, portions: int = Query(1, ge=1, le=20), db: Session
 
     if unmapped:
         raise DomainError(
-            "Zutaten ohne Lager-Verknuepfung",
+            "Zutaten ohne Lager-Verknüpfung",
             {"unmapped_ingredients": unmapped},
         )
 

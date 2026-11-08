@@ -218,7 +218,7 @@ def test_nichts_verknuepft_ist_nicht_belastbar(db):
     lager = MockLagerAdapter()
     ergebnis = calculate_days_of_food(db, lager)
     assert ergebnis.belastbar is False
-    assert "verknuepft" in ergebnis.grund
+    assert "verknüpft" in ergebnis.grund
 
 
 def test_lager_nicht_angebunden_ist_nicht_belastbar(db, verknuepfte_zutaten):

@@ -25,6 +25,9 @@ class Settings(BaseSettings):
 
     # Lager integration
     LAGER_BASE_URL: str = ""
+    # Die Einkaufsliste ist seit 2026-11-01 ein eigener Dienst; Navigation und
+    # die alte Adresse /shopping/current/view zeigen dorthin.
+    EINKAUFSLISTE_URL: str = "https://einkaufsliste.home.arpa"
     LAGER_TIMEOUT_SEC: int = 5
 
     # Decision engine defaults
@@ -46,6 +49,15 @@ class Settings(BaseSettings):
     KALENDER_FEED_TOKEN: str = ""
     KALENDER_TIMEOUT_SEC: int = 5
     PLAN_HORIZON_DAYS: int = 7
+    # Einmal taeglich selbst planen (app/services/tagestakt.py). Aus nur fuer
+    # Probelaeufe; im Betrieb plant sonst niemand, wenn die App zu bleibt.
+    TAGESTAKT: bool = True
+
+    # Rezept-Vault (app/services/rezept_vault.py): read-only eingehaengt aus
+    # docker/wissen-rezepte/bestand. Fehlt der Ordner, bleibt der Katalog, wie er ist.
+    REZEPT_VAULT_PFAD: str = "/app/rezepte"
+    REZEPT_VAULT_ABSTAND_SEK: int = 300
+    REZEPT_VAULT_MAX_ENTFERNEN: int = 3
 
     # Fitness integration
     FITNESS_BASE_URL: str = "http://fitness:8000"

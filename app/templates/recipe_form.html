@@ -49,7 +49,7 @@
   </fieldset>
 
   <label for="instructions">Zubereitung</label>
-  <textarea id="instructions" name="instructions" rows="5" placeholder="Zubereitungsschritte...">{{ recipe.instructions if recipe and recipe.instructions else '' }}</textarea>
+  <textarea id="instructions" name="instructions" rows="5" placeholder="Ein Schritt je Zeile">{{ recipe.instructions if recipe and recipe.instructions else '' }}</textarea>
 
   <fieldset>
     <legend>Zutaten</legend>
@@ -59,15 +59,15 @@
     <button type="button" class="btn-secondary" onclick="addIngredientRow()">Zutat hinzufügen</button>
   </fieldset>
 
-  <button type="submit">{{ "Aenderungen speichern" if edit_mode else "Rezept speichern" }}</button>
+  <button type="submit">{{ "Änderungen speichern" if edit_mode else "Rezept speichern" }}</button>
 </form>
 </div>
 
 <p style="margin-top:1rem;">
   {% if edit_mode %}
-  <a href="/rezepte/{{ recipe.id }}">Abbrechen</a>
+  <a href="/rezepte/{{ recipe.id }}" class="zurueck-link">Abbrechen</a>
   {% else %}
-  <a href="/rezepte">Abbrechen</a>
+  <a href="/rezepte" class="zurueck-link">Abbrechen</a>
   {% endif %}
 </p>
 
@@ -75,7 +75,7 @@
   <div class="ingredient-row">
     <div class="field field-name">
       <label>Zutat</label>
-      <select name="ing_id[]" required>
+      <select name="ing_id[]" required aria-label="Zutat">
         <option value="">-- wählen --</option>
         {% for ing in all_ingredients %}
         <option value="{{ ing.id }}">{{ ing.name_canonical }}</option>
@@ -84,11 +84,11 @@
     </div>
     <div class="field field-amount">
       <label>Menge</label>
-      <input type="number" name="ing_amount[]" step="any" min="0" required>
+      <input type="number" name="ing_amount[]" step="any" min="0" required aria-label="Menge" inputmode="decimal">
     </div>
     <div class="field field-unit">
       <label>Einheit</label>
-      <select name="ing_unit[]">
+      <select name="ing_unit[]" aria-label="Einheit">
         <option value="g">g</option>
         <option value="ml">ml</option>
         <option value="piece">Stück</option>
@@ -97,11 +97,11 @@
     <div class="field field-opt">
       <label>Opt.</label>
       <input type="hidden" name="ing_optional[]" value="0">
-      <input type="checkbox" value="1" onchange="this.previousElementSibling.value=this.checked?'1':'0'">
+      <label class="opt-ziel"><input type="checkbox" value="1" aria-label="Optional" onchange="this.closest('.field').querySelector('input[type=hidden]').value=this.checked?'1':'0'"></label>
     </div>
     <div class="field">
       <label>&nbsp;</label>
-      <button type="button" class="btn-danger" onclick="this.closest('.ingredient-row').remove()">Entfernen</button>
+      <button type="button" class="btn-danger" onclick="this.closest('.ingredient-row').remove()" aria-label="Zutat entfernen">Entfernen</button>
     </div>
   </div>
 </template>
