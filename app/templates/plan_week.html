@@ -2,6 +2,8 @@
 {% block title %}Wochenplan – {{ week_label }}{% endblock %}
 {% block content %}
 
+<h1>Wochenplan</h1>
+
 <!-- Week Navigation -->
 <div class="date-nav">
   <a href="/plan/wochenplan?start_date={{ prev_week }}" class="date-nav-btn" aria-label="Vorige Woche">&larr;</a>
@@ -9,8 +11,6 @@
   <a href="/plan/wochenplan?start_date={{ next_week }}" class="date-nav-btn" aria-label="Nächste Woche">&rarr;</a>
   <a href="/plan/wochenplan" class="date-nav-today">Diese Woche</a>
 </div>
-
-<h1>Wochenplan</h1>
 
 <!-- Plan Week Button -->
 <div style="margin-bottom:1.5rem;display:flex;gap:0.75rem;flex-wrap:wrap;align-items:center">
@@ -43,8 +43,8 @@
       </div>
       <div class="week-plan-day-summary">
         {% if day.total_kcal > 0 %}
-        <span class="week-plan-kcal">{{ day.total_kcal }} kcal</span>
-        <span class="week-plan-protein">{{ day.total_protein }}g P</span>
+        <span class="week-plan-kcal">{{ day.total_kcal | round | int }} kcal</span>
+        <span class="week-plan-protein">{{ day.total_protein | round | int }} g Protein</span>
         {% else %}
         <span style="color:var(--fg-muted);font-size:0.82rem">Nicht geplant</span>
         {% endif %}
@@ -60,10 +60,12 @@
         {% if meal.status == "eaten" %}
         <span class="week-plan-meal-eaten">&#10003;</span>
         {% endif %}
-        {% if meal.pinned %}
-        <span class="week-plan-meal-pinned" title="Fixiert">
+        {% if meal.status == "eaten" %}
+          {% if meal.pinned %}<span class="week-plan-meal-pinned" title="Fixiert"><svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M16 2l-4 4-6 2-4 4 5.5 5.5L2 22l4.5-5.5L12 22l4-4 2-6 4-4z"/></svg></span>{% endif %}
+        {% else %}
+        <button type="button" class="week-plan-meal-pinned pin-knopf{% if meal.pinned %} pin-an{% endif %}" data-pin-slot="{{ meal.slot_id }}" data-an="{{ 0 if meal.pinned else 1 }}" aria-pressed="{{ 'true' if meal.pinned else 'false' }}" title="{{ 'Fixiert, zum Lösen tippen' if meal.pinned else 'Fixieren, bleibt beim Neuplanen' }}">
           <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M16 2l-4 4-6 2-4 4 5.5 5.5L2 22l4.5-5.5L12 22l4-4 2-6 4-4z"/></svg>
-        </span>
+        </button>
         {% endif %}
         {% else %}
         <span class="week-plan-meal-empty">noch offen</span>
@@ -176,6 +178,19 @@
 <p style="margin-top:1.5rem"><a href="/" class="zurueck-link">Zurück zum Dashboard</a></p>
 
 <script>
+document.querySelectorAll('[data-pin-slot]').forEach(function(btn) {
+  btn.addEventListener('click', function() {
+    btn.disabled = true;
+    fetch('/api/slots/' + btn.dataset.pinSlot + '/pin', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({an: btn.dataset.an === '1'})})
+      .then(function(r) {
+        return r.json().catch(function() { return {}; }).then(function(d) {
+          if (!r.ok) throw new Error(d.error || d.detail || ('HTTP ' + r.status));
+        });
+      })
+      .then(function() { window.location.reload(); })
+      .catch(function(err) { btn.disabled = false; melden('Nicht geändert: ' + err.message, 'fehler'); });
+  });
+});
 document.getElementById('plan-week-form').addEventListener('submit', function(e) {
   e.preventDefault();
   var btn = document.getElementById('plan-week-btn');

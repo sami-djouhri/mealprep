@@ -280,36 +280,24 @@ class LagerAdapter:
 
     # ----- mutation methods (raise on failure) -----
 
-    def consume_recipe(
-        self,
-        ingredients: list[dict],
-        source: str = "mealprep",
-        ref_type: str = "recipe",
-        ref_id: int | None = None,
-    ) -> list[dict]:
+    def anbrechen(self, product_ids: list[int], source: str = "mealprep") -> list[dict]:
+        """Gekocht: je Produkt den aeltesten Posten im Lager als angebrochen
+        markieren, statt eine Menge abzuziehen (Owner 2026-11-14). Liegt schon
+        Angebrochenes da (auch alles im Kuehlschrank), aendert lager nichts.
+
+        Antwort je Produkt: ``ergebnis`` = angebrochen, schon_angebrochen oder
+        kein_bestand.
+        """
         if not self.available:
             raise LagerUnavailable("Lager nicht konfiguriert")
-        items = []
-        for ing in ingredients:
-            item: dict[str, Any] = {
-                "product_id": ing["product_id"],
-                "amount": ing["amount"],
-                "unit": ing["unit"],
-                "reason": "verbraucht",
-                "source": source,
-                "ref_type": ref_type,
-            }
-            if ref_id is not None:
-                item["ref_id"] = ref_id
-            items.append(item)
-        body = {"ingredients": items}
+        body = {"product_ids": list(dict.fromkeys(product_ids)), "source": source}
         try:
             with self._client() as c:
-                resp = c.post("/api/stock/consume-recipe", json=body)
+                resp = c.post("/api/stock/anbrechen", json=body)
                 if resp.status_code == 422:
                     data = resp.json()
                     raise DomainError(
-                        data.get("error", "Lager-Rezeptverbrauch fehlgeschlagen"),
+                        data.get("error", "Anbrechen im Lager fehlgeschlagen"),
                         data.get("details", {}),
                     )
                 resp.raise_for_status()

@@ -30,6 +30,7 @@ def dashboard(request: Request):
 def profile_page(
     request: Request,
     flash: str = Query("", alias="flash"),
+    flash_art: str = Query("", alias="flash_art"),
     db: Session = Depends(get_db),
 ):
     svc = ProfileService(db)
@@ -53,13 +54,43 @@ def profile_page(
         geraete_bedarf.setdefault(g, 0)
     alle_geraete = sorted(geraete_bedarf.items())
 
-    # Zielrichtung: die Phase fuehrt, das Zielgewicht warnt (Entscheid 24.10.)
+    kopf = ziel_kopf(svc, p, targets, tdee)
+
+    return templates.TemplateResponse(request, "profile.html", {
+        "request": request,
+        "profile": p,
+        "bmr": round(bmr, 1),
+        "tdee": round(tdee, 1),
+        "targets": targets,
+        "all_ingredients": all_ingredients,
+        "alle_geraete": alle_geraete,
+        "haushalt_mahlzeiten": _haushalt_mahlzeiten(p),
+        "probierliste": _probier_namen(db),
+        "flash": flash,
+        # Art der Meldung, damit ein Fehler nicht gruen wie ein Erfolg aussieht.
+        "flash_art": "fehler" if flash_art == "fehler" else "",
+        "active_nav": "profile",
+        **kopf,
+    })
+
+
+#: Anzeige je Richtung: Abzeichen im Kopf und die CSS-Klasse des Webs.
+PHASEN_ANZEIGE = {
+    "defizit": ("Definitionsphase", "phase-cut"),
+    "aufbau": ("Aufbauphase", "phase-bulk"),
+    "halten": ("Gewicht halten", "phase-maintain"),
+}
+
+
+def ziel_kopf(svc: ProfileService, p, targets, tdee: float) -> dict:
+    """Der Kopf der Profilseite: Phase, Zielsatz, Bilanz, Makro-Aufteilung.
+
+    Eine Stelle fuer Web und App (``routes_app._profil``), damit der Satz in
+    beiden gleich lautet. Zielrichtung: die Phase fuehrt, das Zielgewicht
+    warnt (Entscheid 24.10.).
+    """
     ziel = svc.zielrichtung(p)
-    goal_phase_label, goal_phase_class = {
-        "defizit": ("Definitionsphase", "phase-cut"),
-        "aufbau": ("Aufbauphase", "phase-bulk"),
-        "halten": ("Gewicht halten", "phase-maintain"),
-    }[ziel.richtung]
+    goal_phase_label, goal_phase_class = PHASEN_ANZEIGE[ziel.richtung]
     abstand = round(targets.kcal - tdee, 0)
     if ziel.richtung == "defizit":
         goal_statement = f"Du isst {int(targets.kcal)} kcal pro Tag, um Gewicht zu verlieren."
@@ -81,19 +112,7 @@ def profile_page(
     protein_pct = round((targets.protein_g * 4 / total_kcal) * 100)
     fat_pct = round((targets.fat_g * 9 / total_kcal) * 100)
     carbs_pct = 100 - protein_pct - fat_pct
-
-    return templates.TemplateResponse(request, "profile.html", {
-        "request": request,
-        "profile": p,
-        "bmr": round(bmr, 1),
-        "tdee": round(tdee, 1),
-        "targets": targets,
-        "all_ingredients": all_ingredients,
-        "alle_geraete": alle_geraete,
-        "haushalt_mahlzeiten": _haushalt_mahlzeiten(p),
-        "probierliste": _probier_namen(db),
-        "flash": flash,
-        "active_nav": "profile",
+    return {
         "goal_phase_label": goal_phase_label,
         "goal_phase_class": goal_phase_class,
         "goal_statement": goal_statement,
@@ -105,7 +124,49 @@ def profile_page(
         "protein_pct": protein_pct,
         "carbs_pct": carbs_pct,
         "fat_pct": fat_pct,
-    })
+    }
+
+
+#: Was das Formular nur setzt, wenn es angegeben ist.
+KOERPER_PFLICHT = ("height_cm", "weight_kg", "sex", "birth_date", "activity_level")
+#: Was das Formular immer setzt; leer heisst geleert.
+KOERPER_FREI = ("body_fat_pct", "waist_cm", "target_weight_kg", "kcal_target_override")
+
+
+def koerperdaten_setzen(db: Session, werte: dict) -> None:
+    """Koerperdaten wie im Formular: die Pflichtfelder nur, wenn angegeben,
+    die freien immer (fehlt = leer). Web-Formular und App-Abgleich gehen
+    beide hier durch."""
+    data = {k: werte[k] for k in KOERPER_PFLICHT if werte.get(k) not in (None, "")}
+    data.update({k: werte.get(k) for k in KOERPER_FREI})
+    ProfileService(db).update(data)
+
+
+def probieren_setzen(db: Session, anzahl: int) -> int:
+    """Wie viele „kenn ich nicht"-Gerichte der Planer je Woche einstreut (0 bis 7)."""
+    anzahl = max(0, min(7, int(anzahl)))
+    ProfileService(db).get_or_create().probier_pro_woche = anzahl
+    return anzahl
+
+
+def haushalt_setzen(db: Session, anzahl: int, regeln: dict, heute) -> int:
+    """Haushaltsgroesse und Regel je Mahlzeit; kommende Mahlzeiten ab ``heute``
+    folgen sofort. Gibt zurueck, wie viele Mahlzeiten sich geaendert haben;
+    dann muss die Machbarkeit neu gegen den Bestand ([machbarkeit_auffrischen])."""
+    from app.services import haushalt
+
+    anzahl = max(1, min(haushalt.HOECHSTENS, int(anzahl)))
+    regeln = {m: r for m, r in (regeln or {}).items() if m in haushalt.MAHLZEITEN and r in haushalt.REGELN}
+    ProfileService(db).update({"haushalt_personen": anzahl, "zu_zweit": regeln})
+    return haushalt.ab_heute_anwenden(db, heute)
+
+
+def machbarkeit_auffrischen(db: Session) -> None:
+    """Mehr Esser heisst mehr Bedarf: "machbar" muss neu gegen den Bestand."""
+    from app.services.lager_adapter import LagerAdapter
+    from app.services.planning import PlanningService
+
+    PlanningService(db, LagerAdapter()).refresh_all_feasibility()
 
 
 def _haushalt_mahlzeiten(p) -> list[tuple[str, str, str]]:
@@ -135,37 +196,22 @@ async def profile_update_body(
             return None
         return int(val)
 
-    data: dict = {}
-
-    height = _float_or_none("height_cm")
-    if height is not None:
-        data["height_cm"] = height
-
-    weight = _float_or_none("weight_kg")
-    if weight is not None:
-        data["weight_kg"] = weight
-
-    sex = form.get("sex")
-    if sex:
-        data["sex"] = sex
-
+    werte: dict = {
+        "height_cm": _float_or_none("height_cm"),
+        "weight_kg": _float_or_none("weight_kg"),
+        "sex": form.get("sex") or None,
+        "activity_level": form.get("activity_level") or None,
+        "body_fat_pct": _float_or_none("body_fat_pct"),
+        "waist_cm": _float_or_none("waist_cm"),
+        "target_weight_kg": _float_or_none("target_weight_kg"),
+        "kcal_target_override": _int_or_none("kcal_target_override"),
+    }
     birth_date_str = form.get("birth_date", "").strip()
     if birth_date_str:
         from datetime import date as date_type
-        data["birth_date"] = date_type.fromisoformat(birth_date_str)
+        werte["birth_date"] = date_type.fromisoformat(birth_date_str)
 
-    data["body_fat_pct"] = _float_or_none("body_fat_pct")
-    data["waist_cm"] = _float_or_none("waist_cm")
-
-    activity = form.get("activity_level")
-    if activity:
-        data["activity_level"] = activity
-
-    data["target_weight_kg"] = _float_or_none("target_weight_kg")
-    data["kcal_target_override"] = _int_or_none("kcal_target_override")
-
-    svc = ProfileService(db)
-    svc.update(data)
+    koerperdaten_setzen(db, werte)
     db.commit()
     return RedirectResponse(
         url="/profil?flash=Profil+gespeichert",
@@ -183,7 +229,7 @@ async def profile_switch_phase(
     try:
         GoalsService(db).umschalten(richtung)
     except ValueError:
-        return RedirectResponse(url="/profil?flash=Unbekannte+Phase", status_code=303)
+        return RedirectResponse(url="/profil?flash=Unbekannte+Phase&flash_art=fehler", status_code=303)
     db.commit()
     return RedirectResponse(url="/profil?flash=Phase+umgeschaltet", status_code=303)
 
@@ -215,11 +261,9 @@ async def profile_update_probieren(request: Request, db: Session = Depends(get_d
     """Wie viele „kenn ich nicht"-Gerichte der Planer je Woche einstreut (0 bis 7)."""
     form = await request.form()
     try:
-        anzahl = max(0, min(7, int(form.get("probier_pro_woche") or 0)))
+        probieren_setzen(db, int(form.get("probier_pro_woche") or 0))
     except ValueError:
-        return RedirectResponse(url="/profil?flash=Zahl+ung%C3%BCltig", status_code=303)
-    profil = ProfileService(db).get_or_create()
-    profil.probier_pro_woche = anzahl
+        return RedirectResponse(url="/profil?flash=Zahl+ung%C3%BCltig&flash_art=fehler", status_code=303)
     db.commit()
     return RedirectResponse(url="/profil?flash=Gespeichert", status_code=303)
 
@@ -235,20 +279,14 @@ async def profile_update_haushalt(
 
     form = await request.form()
     try:
-        anzahl = max(1, min(haushalt.HOECHSTENS, int(form.get("haushalt_personen") or 1)))
+        anzahl = int(form.get("haushalt_personen") or 1)
     except ValueError:
-        return RedirectResponse(url="/profil?flash=Personenzahl+ung%C3%BCltig", status_code=303)
+        return RedirectResponse(url="/profil?flash=Personenzahl+ung%C3%BCltig&flash_art=fehler", status_code=303)
     regeln = {m: form.get(f"zu_zweit_{m}") for m in haushalt.MAHLZEITEN}
-    regeln = {m: r for m, r in regeln.items() if r in haushalt.REGELN}
-    ProfileService(db).update({"haushalt_personen": anzahl, "zu_zweit": regeln})
-    geaendert = haushalt.ab_heute_anwenden(db, heute())
+    geaendert = haushalt_setzen(db, anzahl, regeln, heute())
     db.commit()
     if geaendert:
-        # Mehr Esser heisst mehr Bedarf: "machbar" muss neu gegen den Bestand.
-        from app.services.lager_adapter import LagerAdapter
-        from app.services.planning import PlanningService
-
-        PlanningService(db, LagerAdapter()).refresh_all_feasibility()
+        machbarkeit_auffrischen(db)
     return RedirectResponse(
         url=f"/profil?flash=Haushalt+gespeichert%2C+{geaendert}+Mahlzeiten+angepasst", status_code=303,
     )

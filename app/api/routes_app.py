@@ -86,6 +86,12 @@ class Op(BaseModel):
     # vorliebe mit urteil "wahl": drei aus sechs
     gewaehlt: list[int] | None = None
     uebrig: list[int] | None = None
+    # Profil (seit 2026-11-14): phase, koerperdaten, haushalt, probieren
+    richtung: str | None = None
+    koerper: dict | None = None
+    haushalt_personen: int | None = None
+    regeln: dict[str, str] | None = None
+    anzahl: int | None = None
 
 
 class AbgleichAn(BaseModel):
@@ -97,10 +103,60 @@ class Abgelehnt(BaseModel):
     grund: str
 
 
+class Koerper(BaseModel):
+    """Die Koerperdaten des Profils. Gesundheitsdaten: nur fuer die App des
+    Kontos selbst, die sie offline in ihrem Speicher haelt (Datenmitnahme auf
+    Android gesperrt)."""
+
+    height_cm: float | None = None
+    weight_kg: float | None = None
+    sex: str | None = None
+    birth_date: date | None = None
+    body_fat_pct: float | None = None
+    waist_cm: float | None = None
+    activity_level: str | None = None
+    target_weight_kg: float | None = None
+    kcal_target_override: int | None = None
+
+
+class ZielKopf(BaseModel):
+    """Kopf der Profilseite, aus ``routes_dashboard.ziel_kopf``."""
+
+    richtung: str = "halten"
+    quelle: str = "zielgewicht"
+    abzeichen: str = ""
+    satz: str = ""
+    bilanz: str = ""
+    widerspruch: str | None = None
+    phase_seit: date | None = None
+    protein_pct: int = 0
+    carbs_pct: int = 0
+    fat_pct: int = 0
+
+
+class Ziele(BaseModel):
+    kcal: float = 0
+    protein_g: float = 0
+    carbs_g: float = 0
+    fat_g: float = 0
+    fiber_g: float = 0
+
+
 class Profil(BaseModel):
     fehlende_geraete: list[str] = Field(default_factory=list)
     excluded_ingredient_ids: list[int] = Field(default_factory=list)
     haushalt_personen: int = 1
+    # Seit 2026-11-14 das ganze Profil wie auf der Webseite /profil.
+    koerper: Koerper | None = None
+    bmr: float = 0
+    tdee: float = 0
+    #: Das Ziel ohne Tagesbezug (wie die Webseite); das des Tages steht im Stand.
+    ziele: Ziele | None = None
+    ziel: ZielKopf | None = None
+    #: Regel je Mahlzeit: immer, ohne_mitnahme, nie (``app/services/haushalt.py``).
+    haushalt_regeln: dict[str, str] = Field(default_factory=dict)
+    probier_pro_woche: int = 0
+    probierliste: list[str] = Field(default_factory=list)
 
 
 class AbgleichAus(BaseModel):
@@ -327,6 +383,57 @@ def _vorliebe_zurueck(db: Session, op: Op, _lager) -> None:
     vorliebe.zuruecknehmen(db, kennung=op.bezug)
 
 
+def _phase(db: Session, op: Op, _lager) -> None:
+    """Phase umschalten wie das Formular ``/profil/phase``."""
+    from app.services.goals import GoalsService
+
+    try:
+        GoalsService(db).umschalten(op.richtung or "")
+    except ValueError:
+        raise DomainError("Unbekannte Phase")
+
+
+def _koerperdaten(db: Session, op: Op, _lager) -> None:
+    """Koerperdaten wie das Formular ``/profil/koerperdaten``: die Grenzen
+    prueft ``UserProfileUpdate``, gesetzt wird ueber dieselbe Funktion."""
+    from app.api.routes_dashboard import KOERPER_FREI, KOERPER_PFLICHT, koerperdaten_setzen
+    from app.schemas import UserProfileUpdate
+    from app.services.profile import ACTIVITY_MULTIPLIERS
+
+    from pydantic import ValidationError
+
+    roh = {k: v for k, v in (op.koerper or {}).items() if k in KOERPER_PFLICHT + KOERPER_FREI}
+    try:
+        werte = UserProfileUpdate(**roh).model_dump(include=set(roh))
+    except ValidationError as e:
+        felder = ", ".join(sorted({str(f["loc"][0]) for f in e.errors() if f.get("loc")}))
+        raise DomainError(f"Körperdaten außerhalb der Grenzen: {felder}")
+    if werte.get("sex") not in (None, "male", "female"):
+        raise DomainError("Geschlecht unbekannt")
+    if werte.get("activity_level") not in (None, *ACTIVITY_MULTIPLIERS):
+        raise DomainError("Aktivitätslevel unbekannt")
+    koerperdaten_setzen(db, werte)
+
+
+def _haushalt(db: Session, op: Op, _lager) -> None:
+    """Haushalt wie das Formular ``/profil/haushalt``, ab heute angewandt."""
+    from app.api.routes_dashboard import haushalt_setzen, machbarkeit_auffrischen
+
+    if op.haushalt_personen is None:
+        raise DomainError("Personenzahl fehlt")
+    if haushalt_setzen(db, op.haushalt_personen, op.regeln or {}, heute()):
+        db.flush()
+        machbarkeit_auffrischen(db)
+
+
+def _probieren(db: Session, op: Op, _lager) -> None:
+    from app.api.routes_dashboard import probieren_setzen
+
+    if op.anzahl is None:
+        raise DomainError("Anzahl fehlt")
+    probieren_setzen(db, op.anzahl)
+
+
 def _naehrwerte(zeilen, portionen: int) -> dict:
     """Aus den Zutaten je 100 g/ml gerechnet. Stueck-Zutaten zaehlen nicht mit:
     ohne Gewicht je Stueck gaebe es nur eine geratene Zahl."""
@@ -347,16 +454,44 @@ ARTEN = {
     "kueche": _kueche, "ausschluesse": _ausschluesse, "rezept_anlegen": _rezept_anlegen,
     "vorliebe": _vorliebe, "vorliebe_zurueck": _vorliebe_zurueck, "personen": _personen,
     "rezept_aendern": _rezept_aendern, "rezept_loeschen": _rezept_loeschen,
+    "phase": _phase, "koerperdaten": _koerperdaten, "haushalt": _haushalt, "probieren": _probieren,
 }
 
 
 # --------------------------------------------------------------------- Wege
 
 def _profil(db: Session) -> Profil:
-    p = ProfileService(db).get_or_create()
-    return Profil(fehlende_geraete=p.fehlende_geraete,
-                  excluded_ingredient_ids=p.excluded_ingredient_ids,
-                  haushalt_personen=p.haushalt_personen or 1)
+    from app.api.routes_dashboard import _probier_namen, ziel_kopf
+    from app.services import haushalt
+
+    svc = ProfileService(db)
+    p = svc.get_or_create()
+    ziele = svc.derive_daily_targets(p)
+    tdee = svc.calc_tdee(p)
+    kopf = ziel_kopf(svc, p, ziele, tdee)
+    return Profil(
+        fehlende_geraete=p.fehlende_geraete,
+        excluded_ingredient_ids=p.excluded_ingredient_ids,
+        haushalt_personen=p.haushalt_personen or 1,
+        koerper=Koerper(
+            height_cm=p.height_cm, weight_kg=p.weight_kg, sex=p.sex, birth_date=p.birth_date,
+            body_fat_pct=p.body_fat_pct, waist_cm=p.waist_cm, activity_level=p.activity_level,
+            target_weight_kg=p.target_weight_kg, kcal_target_override=p.kcal_target_override,
+        ),
+        bmr=round(svc.calc_bmr(p), 1),
+        tdee=round(tdee, 1),
+        ziele=Ziele(**ziele.model_dump()),
+        ziel=ZielKopf(
+            richtung=kopf["ziel_richtung"], quelle=kopf["ziel_quelle"],
+            abzeichen=kopf["goal_phase_label"], satz=kopf["goal_statement"],
+            bilanz=kopf["deficit_or_surplus"], widerspruch=kopf["ziel_widerspruch"],
+            phase_seit=kopf["ziel_phase_seit"], protein_pct=kopf["protein_pct"],
+            carbs_pct=kopf["carbs_pct"], fat_pct=kopf["fat_pct"],
+        ),
+        haushalt_regeln={m: haushalt.regel(p, m) for m in haushalt.MAHLZEITEN},
+        probier_pro_woche=p.probier_pro_woche or 0,
+        probierliste=_probier_namen(db),
+    )
 
 
 @router.post("/abgleich", response_model=AbgleichAus)

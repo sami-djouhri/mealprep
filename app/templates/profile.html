@@ -4,7 +4,7 @@
 <h1>Profil</h1>
 
 {% if flash %}
-<div class="flash">{{ flash }}</div>
+<div class="flash meldung{% if flash_art == 'fehler' %} meldung-fehler{% else %} meldung-erfolg{% endif %}" role="{% if flash_art == 'fehler' %}alert{% else %}status{% endif %}">{{ flash }}</div>
 {% endif %}
 
 {% if targets %}
@@ -46,11 +46,11 @@
     <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.75rem;">
       <div>
         <label for="height_cm">Größe (cm)</label>
-        <input type="number" id="height_cm" name="height_cm" step="0.1" min="100" max="250" value="{{ profile.height_cm }}" required>
+        <input type="number" id="height_cm" name="height_cm" step="0.1" min="100" max="250" value="{{ '%g' % profile.height_cm }}" required>
       </div>
       <div>
         <label for="weight_kg">Gewicht (kg)</label>
-        <input type="number" id="weight_kg" name="weight_kg" step="0.1" min="30" max="300" value="{{ profile.weight_kg }}" required>
+        <input type="number" id="weight_kg" name="weight_kg" step="0.1" min="30" max="300" value="{{ '%g' % profile.weight_kg }}" required>
       </div>
       <div>
         <label for="sex">Geschlecht</label>
@@ -65,11 +65,11 @@
       </div>
       <div>
         <label for="body_fat_pct">Körperfett (%)</label>
-        <input type="number" id="body_fat_pct" name="body_fat_pct" step="0.1" min="1" max="60" value="{{ profile.body_fat_pct if profile.body_fat_pct is not none else '' }}" placeholder="optional">
+        <input type="number" id="body_fat_pct" name="body_fat_pct" step="0.1" min="1" max="60" value="{{ '%g' % profile.body_fat_pct if profile.body_fat_pct is not none else '' }}" placeholder="optional">
       </div>
       <div>
         <label for="waist_cm">Taillenumfang (cm)</label>
-        <input type="number" id="waist_cm" name="waist_cm" step="0.1" min="40" max="200" value="{{ profile.waist_cm if profile.waist_cm is not none else '' }}" placeholder="optional">
+        <input type="number" id="waist_cm" name="waist_cm" step="0.1" min="40" max="200" value="{{ '%g' % profile.waist_cm if profile.waist_cm is not none else '' }}" placeholder="optional">
       </div>
       <div>
         <label for="activity_level">Aktivitätslevel</label>
@@ -83,7 +83,7 @@
       </div>
       <div>
         <label for="target_weight_kg">Zielgewicht (kg)</label>
-        <input type="number" id="target_weight_kg" name="target_weight_kg" step="0.1" min="30" max="300" value="{{ profile.target_weight_kg if profile.target_weight_kg is not none else '' }}" placeholder="optional">
+        <input type="number" id="target_weight_kg" name="target_weight_kg" step="0.1" min="30" max="300" value="{{ '%g' % profile.target_weight_kg if profile.target_weight_kg is not none else '' }}" placeholder="optional">
       </div>
     </div>
   </div>
@@ -92,8 +92,8 @@
 <section>
   <h2>Energiebedarf</h2>
   <dl class="profile-grid">
-    <dt>BMR (Grundumsatz)</dt><dd>{{ bmr }} kcal</dd>
-    <dt>TDEE (Gesamtumsatz)</dt><dd>{{ tdee }} kcal</dd>
+    <dt>BMR (Grundumsatz)</dt><dd>{{ bmr | round | int }} kcal</dd>
+    <dt>TDEE (Gesamtumsatz)</dt><dd>{{ tdee | round | int }} kcal</dd>
   </dl>
 </section>
 

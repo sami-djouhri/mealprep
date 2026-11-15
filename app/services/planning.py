@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import logging
 from datetime import date, timedelta
 
@@ -69,7 +70,7 @@ class PlanningService:
                         day_context.add_planned(recipe.nutrition_per_portion)
 
         decisions: list[DecisionResult] = []
-        used_recipe_ids: set[int] = set()
+        used_recipe_ids: set[int] = self._nachbartage(target_date)
         # Collect already-used recipe IDs from pinned/eaten slots
         for slot in slots:
             if (slot.pinned or slot.status == "eaten") and slot.planned_recipe_id:
@@ -140,6 +141,155 @@ class PlanningService:
 
         self.db.commit()
 
+    def neu_abstimmen(self, ab: date, bis: date) -> dict:
+        """Stimmt den Plan [ab, bis) neu auf Vorrat und Rezeptbestand ab.
+
+        Owner 2026-11-08: kommt ein Rezept dazu oder aendert sich der Vorrat,
+        soll der Plan nicht stehen bleiben, nur weil die Tage schon belegt sind.
+        Je Tag wird der bestehende Plan gegen einen neu gerechneten gehalten,
+        beide gegen denselben Vorrat (abzueglich dessen, was frueher geplant ist):
+
+        * Getauscht wird, wenn ein geplantes Gericht nicht mehr machbar ist,
+          oder wenn jeder Tausch im Schnitt ``ABSTIMM_MARGE`` mehr Wert bringt.
+          Sonst bleibt der Tag, damit man sich auf den Plan verlassen kann.
+        * Nie angefasst: festgesteckte und gegessene Mahlzeiten und die
+          automatischen Snacks. Tage vor ``ab`` (heute) zaehlen nur als Verbrauch.
+        * Gibt der Vorrat fuer eine Mahlzeit nichts her, bleibt sie leer
+          (Owner 2026-11-06: der Planer schlaegt nur vor, was da ist).
+        """
+        bericht = {"tage": 0, "getauscht": 0, "geleert": 0, "gefuellt": 0, "snacks_entfernt": 0}
+        self.lager.schnappschuss_laden(erneuern=True)
+        try:
+            phase = self.db.execute(
+                select(GoalPhase).where(GoalPhase.is_active.is_(True))
+            ).scalar_one_or_none()
+            reserviert: dict[tuple[int, str], float] = {}
+            # Was vor ``ab`` geplant ist und alles Feste verbraucht Vorrat zuerst.
+            # Der Tag vor ``ab`` ist heute (Europe/Berlin, vom Aufrufer bestimmt).
+            heute = ab - timedelta(days=1)
+            for i in range((bis - heute).days):
+                d = heute + timedelta(days=i)
+                for s in self._get_local_slots(d):
+                    fest = s.pinned or s.status == "eaten" or s.slot_type == "snack" or d < ab
+                    if s.planned_recipe_id and fest:
+                        self._add_recipe_reservations(reserviert, s.planned_recipe_id, haushalt.faktor(s))
+
+            for i in range((bis - ab).days):
+                d = ab + timedelta(days=i)
+                # Automatische Snacks, die der Vorrat nicht mehr hergibt, fallen weg;
+                # der Nachtplan legt neue an, sobald etwas da ist (_maybe_add_snacks).
+                pruefer = self._motor({})
+                for s in self._get_local_slots(d):
+                    if (s.slot_type == "snack" and not s.pinned and s.status != "eaten"
+                            and s.planned_recipe_id):
+                        r = self.db.get(Recipe, s.planned_recipe_id)
+                        if r is not None and pruefer.wert(r, s, phase) is None:
+                            self.db.delete(s)
+                            bericht["snacks_entfernt"] += 1
+                self.db.flush()
+                slots = self._get_local_slots(d)
+                beweglich = [s for s in slots if not s.pinned and s.status != "eaten"
+                             and s.slot_type != "snack"]
+                if not beweglich:
+                    continue
+                bericht["tage"] += 1
+                ctx = DayNutritionContext(targets=self.profile_svc.derive_daily_targets(),
+                                          slot_count_total=len(slots) or 1, slot_index=0)
+                fest_ids: set[int] = set()
+                for s in slots:
+                    if s not in beweglich and s.planned_recipe_id:
+                        r = self.db.get(Recipe, s.planned_recipe_id)
+                        if r and r.nutrition_per_portion:
+                            ctx.add_planned(r.nutrition_per_portion)
+                        fest_ids.add(s.planned_recipe_id)
+
+                nachbarn = self._nachbartage(d)
+                alt_ids, alt_summe, kaputt = self._tag_bewerten(beweglich, reserviert, ctx, phase, nachbarn)
+                neu_ids, neu_summe = self._tag_neu_rechnen(beweglich, reserviert, ctx, phase,
+                                                           fest_ids | nachbarn)
+                tausch = [i for i, (a, n) in enumerate(zip(alt_ids, neu_ids)) if a != n]
+                nehmen = bool(tausch) and (
+                    kaputt or neu_summe - alt_summe >= settings.ABSTIMM_MARGE * len(tausch))
+                gewaehlt = neu_ids if nehmen else alt_ids
+                if nehmen:
+                    for i in tausch:
+                        s, a, n = beweglich[i], alt_ids[i], neu_ids[i]
+                        s.planned_recipe_id = n
+                        key = "geleert" if n is None else "gefuellt" if a is None else "getauscht"
+                        bericht[key] += 1
+                    log.info("Neu abgestimmt %s: %d Tausch(e), Wert %.2f -> %.2f%s", d.isoformat(),
+                             len(tausch), alt_summe, neu_summe, ", Gericht nicht machbar" if kaputt else "")
+                for s, rid in zip(beweglich, gewaehlt):
+                    if rid is not None:
+                        self._add_recipe_reservations(reserviert, rid, haushalt.faktor(s))
+            self.db.flush()
+            for i in range((bis - ab).days):
+                self.update_feasibility(ab + timedelta(days=i))
+        finally:
+            self.lager.schnappschuss_verwerfen()
+        return bericht
+
+    def _nachbartage(self, d: date) -> set[int]:
+        """Rezepte am Vortag und am Folgetag, die nicht gleich wieder dran sein sollen.
+
+        Owner 2026-11-08: dasselbe Gericht nicht an zwei Tagen hintereinander.
+        Vorgekochtes (Tag ``meal-prep``) darf, es ist ja fuer mehrere Tage gekocht.
+        Die Regel ist weich: bleibt sonst nichts uebrig, nimmt der Planer es doch.
+        """
+        ids: set[int] = set()
+        for nachbar in (d - timedelta(days=1), d + timedelta(days=1)):
+            for s in self._get_local_slots(nachbar):
+                if s.planned_recipe_id and s.slot_type != "snack":
+                    r = self.db.get(Recipe, s.planned_recipe_id)
+                    if r is not None and "meal-prep" not in (r.tags or []):
+                        ids.add(r.id)
+        return ids
+
+    def _motor(self, reserviert: dict[tuple[int, str], float]) -> MealDecisionEngine:
+        # Eigene Kopie der Reservierungen: Probe-Rechnungen duerfen den Tag nicht belegen.
+        return MealDecisionEngine(self.db, self.lager, ingredient_reservations=dict(reserviert),
+                                  excluded_ingredient_ids=self._excluded_ids)
+
+    def _tag_bewerten(self, slots, reserviert, ctx, phase, nachbarn=frozenset()):
+        """Bestehender Plan: Wert je Slot und ob ein Gericht nicht mehr machbar ist
+        (oder gegen die Abwechslung verstoesst: gleich wie am Nachbartag)."""
+        motor, ctx = self._motor(reserviert), copy.deepcopy(ctx)
+        ids, summe, kaputt = [], 0.0, False
+        for s in slots:
+            ids.append(s.planned_recipe_id)
+            r = self.db.get(Recipe, s.planned_recipe_id) if s.planned_recipe_id else None
+            if r is None:
+                continue
+            w = motor.wert(r, s, phase, ctx)
+            if w is None or r.id in nachbarn:
+                kaputt = True
+                if w is None:
+                    continue
+            summe += w
+            motor.reserve_recipe(r, haushalt.faktor(s))
+            if r.nutrition_per_portion:
+                ctx.add_planned(r.nutrition_per_portion)
+        return ids, summe, kaputt
+
+    def _tag_neu_rechnen(self, slots, reserviert, ctx, phase, fest_ids):
+        """Wie der Planer den Tag heute waehlen wuerde, ohne etwas zu schreiben."""
+        motor, ctx = self._motor(reserviert), copy.deepcopy(ctx)
+        ids, summe, benutzt = [], 0.0, set(fest_ids)
+        for s in slots:
+            ergebnis = motor.decide_best_for_slot(s, phase, exclude_recipe_ids=benutzt, day_context=ctx)
+            if ergebnis is None:
+                ids.append(None)
+                continue
+            rid = ergebnis.selected_recipe_id
+            ids.append(rid)
+            benutzt.add(rid)
+            summe += ergebnis.score_breakdown[str(rid)].total
+            r = self.db.get(Recipe, rid)
+            motor.reserve_recipe(r, haushalt.faktor(s))
+            if r.nutrition_per_portion:
+                ctx.add_planned(r.nutrition_per_portion)
+        return ids, summe
+
     def _plan_day_with_reservations(
         self,
         target_date: date,
@@ -170,7 +320,7 @@ class PlanningService:
                     if recipe and recipe.nutrition_per_portion:
                         day_context.add_planned(recipe.nutrition_per_portion)
 
-        used_recipe_ids: set[int] = set()
+        used_recipe_ids: set[int] = self._nachbartage(target_date)
         for slot in slots:
             if (slot.pinned or slot.status == "eaten") and slot.planned_recipe_id:
                 used_recipe_ids.add(slot.planned_recipe_id)

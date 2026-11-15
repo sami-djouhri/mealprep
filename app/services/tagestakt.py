@@ -19,8 +19,10 @@ der Takt um ein Uhr nachts Ortszeit fuer den Vortag.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
-from datetime import date, datetime
+import threading
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from app.config import settings
@@ -33,6 +35,10 @@ ZONE = ZoneInfo("Europe/Berlin")
 PRUEFABSTAND_SEK = 15 * 60
 
 _zuletzt: date | None = None
+#: Fingerabdruck des Lagerbestands beim letzten Neu-Abstimmen.
+_bestand_zuletzt: str | None = None
+#: Planen und Neu-Abstimmen nie gleichzeitig (Takt und Vault-Abgleich laufen in Threads).
+_sperre = threading.Lock()
 
 
 def heute() -> date:
@@ -47,15 +53,74 @@ def einmal_planen(tag: date) -> None:
     from app.services.lager_adapter import LagerAdapter
     from app.services.planning import PlanningService
 
-    db = SessionLocal()
-    db.info["owner_sub"] = settings.DEFAULT_OWNER_SUB
-    try:
-        svc = PlanningService(db, LagerAdapter(), KalenderAdapter())
-        svc.plan_range(tag, settings.PLAN_HORIZON_DAYS)
-        svc.update_feasibility(tag)
-        db.commit()
-    finally:
-        db.close()
+    with _sperre:
+        db = SessionLocal()
+        db.info["owner_sub"] = settings.DEFAULT_OWNER_SUB
+        try:
+            svc = PlanningService(db, LagerAdapter(), KalenderAdapter())
+            svc.plan_range(tag, settings.PLAN_HORIZON_DAYS)
+            svc.update_feasibility(tag)
+            db.commit()
+        finally:
+            db.close()
+
+
+def neu_abstimmen(grund: str) -> dict:
+    """Plan ab morgen neu auf Vorrat und Rezepte abstimmen (Owner 2026-11-08).
+
+    Heute bleibt, wie es ist: vielleicht ist schon aufgetaut oder eingekauft.
+    Nur der Vorgabe-Mandant, wie beim Tagestakt.
+    """
+    from app.db import SessionLocal
+    from app.services.kalender_adapter import KalenderAdapter
+    from app.services.lager_adapter import LagerAdapter
+    from app.services.planning import PlanningService
+
+    from app.services import lager_abgleich
+
+    ab = heute() + timedelta(days=1)
+    with _sperre:
+        db = SessionLocal()
+        db.info["owner_sub"] = settings.DEFAULT_OWNER_SUB
+        try:
+            lager = LagerAdapter()
+            # Zuerst verknuepfen: ein eben eingebuchtes Produkt soll schon zaehlen.
+            verknuepft = lager_abgleich.automatisch_verknuepfen(db, lager)
+            if verknuepft:
+                db.flush()
+                log.info("Automatisch mit dem Lager verknuepft: %s", ", ".join(verknuepft))
+            bericht = PlanningService(db, lager, KalenderAdapter()).neu_abstimmen(
+                ab, heute() + timedelta(days=settings.PLAN_HORIZON_DAYS))
+            bericht["verknuepft"] = verknuepft
+            db.commit()
+        finally:
+            db.close()
+    log.info("Neu abgestimmt (%s): %s", grund, bericht)
+    return bericht
+
+
+def bestand_fingerabdruck() -> str | None:
+    """Fingerabdruck des Lagerbestands, None wenn das Lager nicht antwortet."""
+    from app.services.lager_adapter import LagerAdapter
+
+    bestand = LagerAdapter().bestand_gesamt()
+    if bestand is None:
+        return None
+    roh = repr(sorted((k, round(v, 3)) for k, v in bestand.items()))
+    return hashlib.sha256(roh.encode()).hexdigest()
+
+
+def bestand_pruefen() -> None:
+    """Hat sich der Vorrat geaendert (Einkauf eingebucht, verbraucht, weggeworfen),
+    wird neu abgestimmt. Der erste Blick nach dem Start stimmt auch ab: ein Einkauf
+    waehrend eines Neustarts ginge sonst verloren, und ohne spuerbaren Vorteil
+    aendert das Abstimmen ohnehin nichts."""
+    global _bestand_zuletzt
+    fp = bestand_fingerabdruck()
+    if fp is None or fp == _bestand_zuletzt:
+        return
+    neu_abstimmen("Lagerbestand geaendert")
+    _bestand_zuletzt = fp
 
 
 def faellig(jetzt: date) -> bool:
@@ -79,4 +144,8 @@ async def laufen() -> None:
                 log.info("Tagestakt: ab %s geplant", tag.isoformat())
             except Exception:  # noqa: BLE001 - der Takt darf den Dienst nicht mitnehmen
                 log.warning("Tagestakt: Planen ab %s fehlgeschlagen", tag.isoformat(), exc_info=True)
+        try:
+            await asyncio.to_thread(bestand_pruefen)
+        except Exception:  # noqa: BLE001
+            log.warning("Tagestakt: Neu-Abstimmen nach Bestandsaenderung fehlgeschlagen", exc_info=True)
         await asyncio.sleep(PRUEFABSTAND_SEK)

@@ -382,3 +382,52 @@ def uebernehmen(
         zutat.lager_product_id = lager_product_id
         geaendert.append(zutat)
     return geaendert
+
+
+def _wortgleich(name: str) -> str:
+    """Wie ``normalisieren``, aber der Klammerzusatz zaehlt mit: "Tomaten" und
+    "Tomaten (Dose)" sind zwei Zutaten, frische und aus der Dose."""
+    s = name.lower()
+    for alt, neu in (("ä", "ae"), ("ö", "oe"), ("ü", "ue"), ("ß", "ss")):
+        s = s.replace(alt, neu)
+    return re.sub(r"[^a-z0-9]", "", s)
+
+
+def automatisch_verknuepfen(db: Session, lager: LagerAdapter | None = None) -> list[str]:
+    """Verknuepft, was ohne Zweifel zusammengehoert (Owner 2026-11-08).
+
+    Der Planer zaehlt seit dem 2026-11-08 nur noch, was das Lager kennt. Wer
+    "Lachsfilet" einbucht, soll danach Lachs-Gerichte im Plan finden, ohne
+    vorher eine Verknuepfung von Hand zu setzen. Deshalb hier, streng:
+
+    * Name wortgleich (Umlaute umgeschrieben, Klammerzusatz zaehlt mit),
+    * gleiche Einheit,
+    * das Produkt gehoert noch keiner Zutat, und genau eine Zutat passt.
+
+    Alles andere bleibt ein Vorschlag fuer ``/inventory/lager-abgleich``: eine
+    falsche Verknuepfung rechnet einen Vorrat gegen, den es nicht gibt.
+    """
+    lager = lager or LagerAdapter()
+    produkte = lager.search_products()
+    if not produkte:
+        return []
+    vergeben = {z.lager_product_id for z in db.execute(
+        select(Ingredient).where(Ingredient.lager_product_id.is_not(None))).scalars()}
+    nach_name: dict[str, list[dict]] = {}
+    for p in produkte:
+        nach_name.setdefault(_wortgleich(p.get("name", "")), []).append(p)
+    offen = db.execute(select(Ingredient).where(Ingredient.lager_product_id.is_(None))).scalars().all()
+    zutaten_je_name: dict[str, list[Ingredient]] = {}
+    for z in offen:
+        zutaten_je_name.setdefault(_wortgleich(z.name_canonical), []).append(z)
+
+    paare = []
+    for schluessel, zutaten in zutaten_je_name.items():
+        kandidaten = nach_name.get(schluessel, [])
+        if len(zutaten) != 1 or len(kandidaten) != 1:
+            continue
+        z, p = zutaten[0], kandidaten[0]
+        if p["id"] in vergeben or p.get("default_unit") != z.default_unit:
+            continue
+        paare.append((z.id, p["id"]))
+    return [z.name_canonical for z in uebernehmen(db, paare, lager)]

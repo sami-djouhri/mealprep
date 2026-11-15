@@ -49,6 +49,9 @@ class Settings(BaseSettings):
     KALENDER_FEED_TOKEN: str = ""
     KALENDER_TIMEOUT_SEC: int = 5
     PLAN_HORIZON_DAYS: int = 7
+    # Neu-Abstimmen (Owner 2026-11-08): ein Tausch muss im Schnitt so viel
+    # Gesamtwert bringen (Gewichte summieren zu 1), sonst bleibt der Plan stehen.
+    ABSTIMM_MARGE: float = 0.1
     # Einmal taeglich selbst planen (app/services/tagestakt.py). Aus nur fuer
     # Probelaeufe; im Betrieb plant sonst niemand, wenn die App zu bleibt.
     TAGESTAKT: bool = True

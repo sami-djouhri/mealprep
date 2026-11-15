@@ -46,6 +46,8 @@ class MockLagerAdapter(LagerAdapter):
         self._expiring: list[dict] = []
         self._critical: list[dict] = []
         self._forecast: list[dict] = []
+        #: Produkte, die `anbrechen` bekommen hat (Gekocht, seit 2026-11-14).
+        self.angebrochen: list[int] = []
         #: Verbrauchsraten je Produkt, wie sie der Sammelabruf liefert.
         self._raten_daten: dict[int, dict] = {}
         #: Produktkatalog, wie ihn `/api/products` liefert (ausgepackt).
@@ -101,26 +103,10 @@ class MockLagerAdapter(LagerAdapter):
         return self._critical
 
     # Override mutation methods
-    def _abbuchen(self, product_id, amount, unit="g") -> list[dict]:
-        """Interner Helfer der Attrappe.
-
-        Hiess bis zum 2026-09-13 ``consume`` und spiegelte damit eine
-        Methode des echten Adapters. Die ist entfernt worden (null Aufrufer),
-        also ist dies jetzt ein Helfer der Attrappe und kein Nachbau mehr.
-        """
-        key = (product_id, unit)
-        avail = self._stock.get(key, 0.0)
-        if avail < amount - 0.001:
-            from app.domain import DomainError
-            raise DomainError("Nicht genug Bestand", {"product_id": product_id})
-        self._stock[key] = avail - amount
-        return [{"id": 1, "stock_entry_id": 1, "amount": amount, "unit": unit}]
-
-    def consume_recipe(self, ingredients, **kwargs) -> list[dict]:
-        events = []
-        for ing in ingredients:
-            events.extend(self._abbuchen(ing["product_id"], ing["amount"], ing["unit"]))
-        return events
+    def anbrechen(self, product_ids, source="mealprep") -> list[dict]:
+        self.angebrochen.extend(product_ids)
+        return [{"product_id": p, "ergebnis": "angebrochen", "stock_entry_id": None}
+                for p in product_ids]
 
     def get_expiry_forecast(self) -> list[dict]:
         return self._forecast

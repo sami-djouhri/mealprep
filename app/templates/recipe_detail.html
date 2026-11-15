@@ -3,7 +3,7 @@
 {% block content %}
 
 {% if flash %}
-<div class="flash">{{ flash }}</div>
+<div class="flash meldung{% if flash_art == 'fehler' %} meldung-fehler{% else %} meldung-erfolg{% endif %}" role="{% if flash_art == 'fehler' %}alert{% else %}status{% endif %}">{{ flash }}</div>
 {% endif %}
 
 <header class="rezept-kopf">
@@ -84,7 +84,7 @@
   <span style="color:var(--fg-muted)">Aus dem gemeinsamen Rezept-Katalog, gepflegt im Rezept-Vault.</span>
   {% else %}
   <a class="btn" href="/rezepte/{{ recipe.id }}/bearbeiten">Bearbeiten</a>
-  <form method="post" action="/rezepte/{{ recipe.id }}/loeschen" style="display:inline"
+  <form method="post" action="/rezepte/{{ recipe.id }}/loeschen"
         onsubmit="return confirm('Rezept wirklich löschen?')">
     <button type="submit" class="btn-danger">Löschen</button>
   </form>

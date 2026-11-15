@@ -847,6 +847,25 @@ def swap_slot(slot_id: int, body: SwapRequest, db: Session = Depends(get_db)):
     return _build_dashboard_state(slot.date, db, planen=True)
 
 
+class PinAn(BaseModel):
+    an: bool
+
+
+@router.post("/slots/{slot_id}/pin", response_model=DashboardState)
+def slot_pin(slot_id: int, body: PinAn, db: Session = Depends(get_db)):
+    """Gericht fixieren oder wieder loesen; die App kann das seit 0.7.0, das Web zeigte es nur."""
+    slot = db.get(MealSlot, slot_id)
+    if not slot:
+        raise DomainError("Meal-Slot nicht gefunden", {"slot_id": slot_id})
+    if slot.status == "eaten":
+        raise DomainError("Schon gegessen, fixieren aendert nichts mehr")
+    if body.an and not slot.planned_recipe_id:
+        raise DomainError("Kein Rezept geplant, nichts zu fixieren")
+    slot.pinned = body.an
+    db.commit()
+    return _build_dashboard_state(slot.date, db, planen=False)
+
+
 class PersonenAn(BaseModel):
     personen: int = Field(ge=1, le=8)
 

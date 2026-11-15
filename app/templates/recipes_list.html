@@ -5,7 +5,7 @@
 <h1>Rezepte</h1>
 
 {% if flash %}
-<div class="flash">{{ flash }}</div>
+<div class="flash meldung{% if flash_art == 'fehler' %} meldung-fehler{% else %} meldung-erfolg{% endif %}" role="{% if flash_art == 'fehler' %}alert{% else %}status{% endif %}">{{ flash }}</div>
 {% endif %}
 
 <form class="search-bar" method="get" action="/rezepte">

@@ -591,6 +591,14 @@ def abgleichen(pfad: Path, erzwingen: bool = False) -> dict:
                   len(e.befunde), e.befunde[0])
         return stand
     stand.update(ergebnis="ok", befunde=[], bericht=bericht, fingerabdruck=fp)
+    if bericht["rezepte_neu"] or bericht["rezepte_geaendert"] or bericht["rezepte_zusammengefuehrt"]:
+        # Owner 2026-11-08: ein neues Rezept, das den Vorrat besser nutzt, soll
+        # in den Plan kommen, statt liegen zu bleiben.
+        from app.services import tagestakt
+        try:
+            tagestakt.neu_abstimmen("Rezept-Vault geaendert")
+        except Exception:  # noqa: BLE001  der Katalog ist eingespielt, das Abstimmen holt der Takt nach
+            log.warning("Neu-Abstimmen nach dem Vault-Abgleich fehlgeschlagen", exc_info=True)
     log.info("Rezept-Vault eingespielt: %d Rezepte, %d Zutaten; neu %d/%d, geaendert %d/%d, "
              "entfernt %s", len(bestand.rezepte), len(bestand.zutaten),
              bericht["rezepte_neu"], bericht["zutaten_neu"], bericht["rezepte_geaendert"],

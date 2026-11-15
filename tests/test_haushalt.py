@@ -106,12 +106,13 @@ def test_reservierung_zaehlt_doppelt(db, mock_lager):
     assert engine._get_available_cached(1, "g") == 100
 
 
-def test_essen_bucht_fuer_alle_ab_und_zaehlt_eine_portion(db, mock_lager):
+def test_essen_bricht_an_statt_abzuziehen_und_zaehlt_eine_portion(db, mock_lager):
     r = _rezept(db, pid=1, menge=100)
     mock_lager.set_stock(1, "g", 300)
     s = _slot(db, rezept=r, personen=2)
     assert slot_essen(db, s, mock_lager) is True
-    assert mock_lager.get_available(1, "g") == 100
+    assert mock_lager.get_available(1, "g") == 300  # keine Menge (Owner 2026-11-14)
+    assert mock_lager.angebrochen == [1]
     aufnahme = db.query(IntakeItem).one()
     assert aufnahme.amount == 1 and aufnahme.nutrients["kcal"] == 500
 

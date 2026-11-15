@@ -1,4 +1,4 @@
-"""Eine geplante Mahlzeit als gegessen buchen: Lager abbuchen, Aufnahme merken.
+"""Eine geplante Mahlzeit als gegessen buchen: im Lager anbrechen, Aufnahme merken.
 
 Gemeinsamer Kern fuer die Web-Oberflaeche (``POST /api/slots/{id}/commit``) und
 den Abgleich der App (``app/api/routes_app.py``).
@@ -41,24 +41,22 @@ def slot_essen(db: Session, slot: MealSlot, lager: LagerAdapter | None = None) -
 
     lager = lager or LagerAdapter()
     try:
-        abbuchen = []
+        # Keine Mengen mehr (Owner 2026-11-14): was zum Kochen geoeffnet
+        # wurde, gilt im Lager als angebrochen und zaehlt nicht mehr fuer den
+        # Mindestbestand. Weg ist es erst, wenn es als aufgebraucht ausgebucht wird.
+        produkte = []
         for ri in db.execute(
             select(RecipeIngredient).where(RecipeIngredient.recipe_id == recipe.id)
         ).scalars().all():
             if ri.optional_bool:
                 continue
             ing = db.get(Ingredient, ri.ingredient_id)
-            if not ing or not ing.lager_product_id:
-                continue
-            # Fuer alle, die mitessen (app/services/haushalt.py); aufgenommen
-            # wird unten trotzdem nur die eigene Portion.
-            abbuchen.append({"product_id": ing.lager_product_id,
-                             "amount": ri.amount * haushalt.faktor(slot), "unit": ri.unit})
-        if abbuchen:
-            lager.consume_recipe(ingredients=abbuchen, source="mealprep",
-                                 ref_type="recipe", ref_id=recipe.id)
+            if ing and ing.lager_product_id:
+                produkte.append(ing.lager_product_id)
+        if produkte:
+            lager.anbrechen(produkte)
     except Exception as exc:  # noqa: BLE001  wie bisher: Essen zaehlt auch ohne Lager
-        log.warning("Abbuchen im Lager gescheitert: %s", exc)
+        log.warning("Anbrechen im Lager gescheitert: %s", exc)
 
     intake = IntakeItem(source_type="RECIPE_PORTION", source_id=recipe.id, amount=1,
                         unit="portion", meal_slot_id=slot.id)

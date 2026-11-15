@@ -170,7 +170,8 @@ async function api(method, path, body) {
 function getMealDotColor(label) {
   if (!label) return "var(--fg-muted)";
   const l = label.toLowerCase();
-  if (l.includes("frueh") || l.includes("breakfast")) return "var(--meal-breakfast)";
+  // "Frühstück" traegt den Umlaut: bis 2026-11-14 fiel es hier durch und bekam Grau.
+  if (l.includes("früh") || l.includes("frueh") || l.includes("breakfast")) return "var(--meal-breakfast)";
   if (l.includes("mittag") || l.includes("lunch")) return "var(--meal-lunch)";
   if (l.includes("mitnah") || l.includes("packed")) return "var(--meal-packed)";
   if (l.includes("abend") || l.includes("dinner")) return "var(--meal-dinner)";
@@ -258,6 +259,16 @@ async function replanDay() {
     melden("Nicht neu geplant: " + e.message, "fehler");
   } finally {
     setLoading(false);
+  }
+}
+
+async function pinSetzen(slotId, an) {
+  try {
+    state = await api("POST", `/api/slots/${slotId}/pin`, { an });
+    render();
+    melden(an ? "Fixiert." : "Gelöst.");
+  } catch (e) {
+    melden("Nicht geändert: " + e.message, "fehler");
   }
 }
 
@@ -709,8 +720,8 @@ function renderDayStatus() {
     const gc = nm.goal_contribution || {};
     const badges = [];
     if (gc.protein_label) badges.push(`<span class="goal-badge goal-badge-protein">${escHtml(gc.protein_label)}</span>`);
-    if (gc.carb_status && gc.carb_status !== "ok") badges.push(`<span class="goal-badge goal-badge-carb">${escHtml("K:" + gc.carb_status)}</span>`);
-    if (gc.fat_status && gc.fat_status !== "ok") badges.push(`<span class="goal-badge goal-badge-fat">${escHtml("F:" + gc.fat_status)}</span>`);
+    if (gc.carb_status && gc.carb_status !== "ok") badges.push(`<span class="goal-badge goal-badge-carb">${escHtml("Kohlenh. " + gc.carb_status)}</span>`);
+    if (gc.fat_status && gc.fat_status !== "ok") badges.push(`<span class="goal-badge goal-badge-fat">${escHtml("Fett " + gc.fat_status)}</span>`);
 
     nextMealHtml = `
       <div class="next-meal-card">
@@ -968,9 +979,12 @@ function renderSlots() {
              </select>`;
 
         // Pin badge
-        const pinBadge = s.pinned
-          ? `<span class="pin-badge" title="Manuell gewählt">${icon("pin", 12)}</span>`
-          : "";
+        // Fixiert: beim Neuplanen bleibt das Gericht stehen. Vor dem Essen umschaltbar.
+        const pinBadge = s.status === "eaten"
+          ? (s.pinned ? `<span class="pin-badge" title="Fixiert">${icon("pin", 12)}</span>` : "")
+          : s.recipe
+            ? `<button class="pin-badge pin-knopf${s.pinned ? " pin-an" : ""}" data-action="pin" data-slot-id="${s.id}" data-an="${s.pinned ? 0 : 1}" title="${s.pinned ? "Fixiert, zum Lösen tippen" : "Fixieren, bleibt beim Neuplanen"}" aria-pressed="${s.pinned ? "true" : "false"}">${icon("pin", 12)}</button>`
+            : "";
 
         // Slot status badge
         const slotStatusBadges = {
@@ -992,11 +1006,11 @@ function renderSlots() {
           if (s.status !== "eaten" && gc) {
             const badges = [];
             if (gc.protein_label) badges.push(`<span class="goal-badge goal-badge-protein">${escHtml(gc.protein_label)}</span>`);
-            if (gc.carb_status === "ok") badges.push('<span class="goal-badge goal-badge-carb-ok">K:ok</span>');
-            else if (gc.carb_status === "hoch") badges.push('<span class="goal-badge goal-badge-carb-high">K:hoch</span>');
-            else if (gc.carb_status === "niedrig") badges.push('<span class="goal-badge goal-badge-carb-low">K:niedrig</span>');
-            if (gc.fat_status === "am Limit") badges.push('<span class="goal-badge goal-badge-fat-limit">F:am Limit</span>');
-            else if (gc.fat_status === "ok") badges.push('<span class="goal-badge goal-badge-fat-ok">F:ok</span>');
+            // Nur Abweichungen, ausgeschrieben. "K:ok" und "F:ok" standen an fast
+            // jeder Karte und waren Raetsel statt Hinweis (2026-11-14).
+            if (gc.carb_status === "hoch") badges.push('<span class="goal-badge goal-badge-carb-high">Kohlenh. hoch</span>');
+            else if (gc.carb_status === "niedrig") badges.push('<span class="goal-badge goal-badge-carb-low">Kohlenh. niedrig</span>');
+            if (gc.fat_status === "am Limit") badges.push('<span class="goal-badge goal-badge-fat-limit">Fett am Limit</span>');
             goalBadges = `<div class="goal-badges">${badges.join("")}</div>`;
           }
 
@@ -1269,6 +1283,7 @@ document.addEventListener("click", (e) => {
     if (action === "replan") replanDay();
     else if (action === "swap") openSwapModal(Number(slotId));
     else if (action === "commit") commitSlot(Number(slotId));
+    else if (action === "pin") pinSetzen(Number(slotId), btn.dataset.an === "1");
     else if (action === "personen") personenSetzen(Number(slotId), Number(btn.dataset.personen));
     else if (action === "rueckmeldung") rueckmeldungSenden(Number(slotId), Number(btn.dataset.recipeId), btn.dataset.wert);
     else if (action === "toggle-supplement") return; // handled by change event

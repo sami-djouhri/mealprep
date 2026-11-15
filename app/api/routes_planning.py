@@ -230,7 +230,7 @@ def commit_slot(slot_id: int, portions: int = Query(1, ge=1, le=20), db: Session
     )
 
     lager = LagerAdapter()
-    consume_items = []
+    produkte = []
     unmapped = []
     for ri in ri_rows:
         if ri.optional_bool:
@@ -239,11 +239,7 @@ def commit_slot(slot_id: int, portions: int = Query(1, ge=1, le=20), db: Session
         if not ing or not ing.lager_product_id:
             unmapped.append(ing.name_canonical if ing else f"#{ri.ingredient_id}")
             continue
-        consume_items.append({
-            "product_id": ing.lager_product_id,
-            "amount": ri.amount * portions,
-            "unit": ri.unit,
-        })
+        produkte.append(ing.lager_product_id)
 
     if unmapped:
         raise DomainError(
@@ -251,13 +247,8 @@ def commit_slot(slot_id: int, portions: int = Query(1, ge=1, le=20), db: Session
             {"unmapped_ingredients": unmapped},
         )
 
-    # Atomic consume via Lager
-    events = lager.consume_recipe(
-        ingredients=consume_items,
-        source="mealprep",
-        ref_type="recipe",
-        ref_id=recipe.id,
-    )
+    # Keine Mengen mehr: im Lager anbrechen (Owner 2026-11-14, wie essen.py)
+    events = lager.anbrechen(produkte) if produkte else []
 
     # Create intake record
     n = recipe.nutrition_per_portion or {}

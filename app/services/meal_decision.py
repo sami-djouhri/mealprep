@@ -156,30 +156,12 @@ class MealDecisionEngine:
 
         # 3) Score
         weights = self._gewichte(phase)
-        wm, we, wf = weights["w_macro"], weights["w_mhd"], weights["w_eff"]
-        ws, wv, wp = weights["w_slot"], weights["w_variety"], weights["w_pref"]
 
-        scored: list[tuple[Recipe, ScoreBreakdown]] = []
-        for r in feasible:
-            macro = self._macro_gap_score(r, day_context)
-            expiry = self._expiry_utilization_score(r)
-            effort = self._effort_score(r, max_cook)
-            slot_c = slot_passung(r, slot.slot_type)
-            var = self._variety_score(r, day_context)
-            pref = self._vorliebe_score(r)
-            total = wm * macro + we * expiry + wf * effort + ws * slot_c + wv * var + wp * pref
-            if probier_offen and r.id in probier:
-                total += PROBIER_BONUS
-            bd = ScoreBreakdown(
-                macro_fit=round(macro, 4),
-                expiry_util=round(expiry, 4),
-                effort=round(effort, 4),
-                slot_compat=round(slot_c, 4),
-                variety=round(var, 4),
-                vorliebe=round(pref, 4),
-                total=round(total, 4),
-            )
-            scored.append((r, bd))
+        scored: list[tuple[Recipe, ScoreBreakdown]] = [
+            (r, self._bewertung(r, slot, weights, max_cook, day_context,
+                                probier_offen and r.id in probier))
+            for r in feasible
+        ]
 
         scored.sort(key=lambda x: x[1].total, reverse=True)
 
@@ -195,6 +177,40 @@ class MealDecisionEngine:
             explanation=explanation,
             score_breakdown=breakdown,
         )
+
+    def _bewertung(self, r: Recipe, slot: MealSlot, weights: dict[str, float], max_cook: int,
+                   day_context: DayNutritionContext | None, probier: bool) -> ScoreBreakdown:
+        """Der Gesamtwert eines Rezepts fuer einen Slot, wie ihn die Wahl benutzt."""
+        macro = self._macro_gap_score(r, day_context)
+        expiry = self._expiry_utilization_score(r)
+        effort = self._effort_score(r, max_cook)
+        slot_c = slot_passung(r, slot.slot_type)
+        var = self._variety_score(r, day_context)
+        pref = self._vorliebe_score(r)
+        total = (weights["w_macro"] * macro + weights["w_mhd"] * expiry + weights["w_eff"] * effort
+                 + weights["w_slot"] * slot_c + weights["w_variety"] * var + weights["w_pref"] * pref)
+        if probier:
+            total += PROBIER_BONUS
+        return ScoreBreakdown(
+            macro_fit=round(macro, 4), expiry_util=round(expiry, 4), effort=round(effort, 4),
+            slot_compat=round(slot_c, 4), variety=round(var, 4), vorliebe=round(pref, 4),
+            total=round(total, 4),
+        )
+
+    def wert(self, recipe: Recipe, slot: MealSlot, phase: GoalPhase | None,
+             day_context: DayNutritionContext | None = None) -> float | None:
+        """Wert eines schon gewaehlten Rezepts, mit derselben Rechnung wie die Wahl.
+
+        ``None``, wenn der Vorrat es nicht mehr hergibt (und das Lager gemessen
+        ist): fuer das Neu-Abstimmen ist das Gericht dann nicht mehr machbar.
+        """
+        if not self._has_required_ingredients(recipe, haushalt.faktor(slot)) \
+                and self.lager.schnappschuss_laden():
+            return None
+        max_cook = (slot.constraints or {}).get("max_cook_time", settings.DEFAULT_MAX_COOK_TIME_MIN)
+        probier = self._probierliste()
+        bonus = bool(probier) and recipe.id in probier and self._probier_rest(slot, probier) > 0
+        return self._bewertung(recipe, slot, self._gewichte(phase), max_cook, day_context, bonus).total
 
     def reserve_recipe(self, recipe: Recipe, faktor: int = 1) -> None:
         """Reserve ingredients of a recipe for later planning rounds.
@@ -330,9 +346,10 @@ class MealDecisionEngine:
             if ri.optional_bool:
                 continue
             ing = ri.ingredient
-            if not ing or not ing.lager_product_id:
+            if not ing or (ing.category or "") in GRUNDVORRAT:
                 continue
-            avail = self._get_available_cached(ing.lager_product_id, ri.unit)
+            avail = (self._get_available_cached(ing.lager_product_id, ri.unit)
+                     if ing.lager_product_id else 0.0)
             if avail < ri.amount * faktor - 0.001:
                 missing.append({
                     "name": ing.name_canonical,
@@ -523,13 +540,20 @@ class MealDecisionEngine:
             if ri.optional_bool:
                 continue
             ing = ri.ingredient
-            if not ing or not ing.lager_product_id:
-                continue  # unmapped ingredient: skip availability check
+            if not ing:
+                continue
             if (ing.category or "") in GRUNDVORRAT:
                 # Gewuerze und Oel gelten als da: sie haelt der Mindestbestand
                 # im Lager nach (Owner 2026-11-06), ein Rest Paprikapulver soll
                 # kein Gericht aus dem Plan nehmen.
                 continue
+            if not ing.lager_product_id:
+                # Owner 2026-11-08: was das Lager nicht kennt, ist nicht da.
+                # Bis dahin galt es als vorhanden; 99 von 118 Zutaten waren
+                # unverknuepft, und der Plan fuellte sich bei leerem Lager mit
+                # denselben drei Gerichten an jedem Tag. Verknuepft wird beim
+                # Einbuchen automatisch, wenn der Name passt (lager_abgleich).
+                return False
             avail = self._get_available_cached(ing.lager_product_id, ri.unit)
             if avail < ri.amount * faktor - 0.001:
                 return False
