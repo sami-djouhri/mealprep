@@ -53,6 +53,20 @@ def test_hide_unknown_recipe_returns_false(db):
     assert svc.unhide(99999) is False
 
 
+def test_route_unbekanntes_rezept_gibt_404(db):
+    # Die Routen liefen hier in einen NameError (HTTPException fehlte im Import),
+    # also 500 statt 404. Direkt aufgerufen, ohne TestClient.
+    import pytest
+    from fastapi import HTTPException
+
+    from app.api.routes_recipes import hide_recipe, unhide_recipe
+
+    for route in (hide_recipe, unhide_recipe):
+        with pytest.raises(HTTPException) as fehler:
+            route(99999, db)
+        assert fehler.value.status_code == 404
+
+
 def test_filter_respects_hidden(db):
     r = _mk_recipe(db, "Suppengrün")
     svc = RecipesService(db)
@@ -67,3 +81,14 @@ def test_delete_cleans_up_hidden_entry(db):
     svc.hide(r.id)
     assert svc.delete(r.id) is True
     assert db.query(RecipeHidden).count() == 0
+
+
+def test_suche_nimmt_platzhalter_woertlich(db):
+    """`%` und `_` aus der Eingabe sind Zeichen, keine LIKE-Platzhalter."""
+    _mk_recipe(db, "Linsensuppe")
+    r = _mk_recipe(db, "Bowl_2")
+    svc = RecipesService(db)
+    for q in ("_", "l_2"):
+        assert {x.id for x in svc.filter(q=q)} == {r.id}, q
+        assert {x.id for x in svc.search(q)} == {r.id}, q
+    assert svc.filter(q="%") == []

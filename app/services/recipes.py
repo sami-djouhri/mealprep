@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.models import Ingredient, MealSlot, Recipe, RecipeHidden, RecipeIngredient, RezeptFoto
 from app.schemas import RecipeUpdate
+from app.suchmuster import ESCAPE, enthaelt
 
 
 class RecipesService:
@@ -74,12 +75,13 @@ class RecipesService:
         )
 
     def search(self, q: str) -> list[Recipe]:
-        pattern = f"%{q}%"
+        pattern = enthaelt(q)
         return (
             self.db.execute(
                 select(Recipe)
                 .options(joinedload(Recipe.ingredients))
-                .where(or_(Recipe.name.ilike(pattern), Recipe.aliases_json.ilike(pattern)))
+                .where(or_(Recipe.name.ilike(pattern, escape=ESCAPE),
+                           Recipe.aliases_json.ilike(pattern, escape=ESCAPE)))
             )
             .unique()
             .scalars()
@@ -98,7 +100,9 @@ class RecipesService:
         stmt = select(Recipe).options(joinedload(Recipe.ingredients))
         if q:
             # Auch unter einem weiteren Namen ("aglio e olio" findet "Spaghetti aglio e olio").
-            stmt = stmt.where(or_(Recipe.name.ilike(f"%{q}%"), Recipe.aliases_json.ilike(f"%{q}%")))
+            pattern = enthaelt(q)
+            stmt = stmt.where(or_(Recipe.name.ilike(pattern, escape=ESCAPE),
+                                  Recipe.aliases_json.ilike(pattern, escape=ESCAPE)))
         if max_cook_time:
             stmt = stmt.where(Recipe.cook_time_min <= max_cook_time)
         results = list(

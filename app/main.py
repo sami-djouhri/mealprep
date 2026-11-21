@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 
@@ -28,6 +28,7 @@ from app.api.routes_recipes import router as recipes_router
 from app.api.routes_shopping import router as shopping_router
 from app.api.routes_vorliebe import html_router as vorliebe_html_router
 from app.api.routes_vorliebe import router as vorliebe_router
+from app import messwerte
 from app.services import rezept_vault, tagestakt
 from app.services.lager_adapter import LagerUnavailable
 
@@ -167,6 +168,12 @@ app.include_router(profile_router)
 app.include_router(shopping_router)
 app.include_router(vorliebe_router)
 app.include_router(vorliebe_html_router)
+
+
+@app.get("/metrics", tags=["health"], response_class=PlainTextResponse)
+def metrics():
+    """Fachliche Zahlen fuer Prometheus, Begruendung in ``app/messwerte.py``."""
+    return messwerte.metriken()
 
 
 @app.get("/health", tags=["health"])
