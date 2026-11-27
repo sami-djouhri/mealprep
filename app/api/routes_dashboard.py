@@ -44,15 +44,7 @@ def profile_page(
     all_ingredients = list(
         db.execute(select(Ingredient).order_by(Ingredient.name_canonical)).scalars().all()
     )
-    # Kuechen-Filter: jedes Geraet, das ein sichtbares Rezept braucht, dazu
-    # bereits als fehlend gemerkte, auch wenn sie gerade kein Rezept mehr braucht.
-    geraete_bedarf: dict[str, int] = {}
-    for r in db.execute(select(Recipe)).scalars().all():
-        for g in r.geraete:
-            geraete_bedarf[g] = geraete_bedarf.get(g, 0) + 1
-    for g in p.fehlende_geraete:
-        geraete_bedarf.setdefault(g, 0)
-    alle_geraete = sorted(geraete_bedarf.items())
+    kueche_seite = _kuechen_seite(db, p)
 
     kopf = ziel_kopf(svc, p, targets, tdee)
 
@@ -63,7 +55,7 @@ def profile_page(
         "tdee": round(tdee, 1),
         "targets": targets,
         "all_ingredients": all_ingredients,
-        "alle_geraete": alle_geraete,
+        **kueche_seite,
         "haushalt_mahlzeiten": _haushalt_mahlzeiten(p),
         "probierliste": _probier_namen(db),
         "flash": flash,
@@ -72,6 +64,32 @@ def profile_page(
         "active_nav": "profile",
         **kopf,
     })
+
+
+def _kuechen_seite(db: Session, p) -> dict:
+    """Geraete fuer "Meine Küche": neu, Grundausstattung, weitere; je Geraet
+    Rezeptzahl und was es allein freischaltet."""
+    from app.services import kueche
+
+    k = kueche.stand(db, p)
+    rezepte = [r.geraete for r in db.execute(select(Recipe)).scalars().all()]
+    gewinn = k.gewinn(rezepte)
+
+    def zeile(g: str) -> dict:
+        info = k.katalog[g]
+        return {"name": g, "hat": g in k.vorhanden, "rezepte": k.bedarf.get(g, 0),
+                "gewinn": gewinn.get(g, 0), "beschreibung": info.beschreibung,
+                "ersatz": [e for e in info.ersatz if e in k.vorhanden]}
+
+    neu = set(k.neu)
+    ordnung = sorted(k.katalog, key=lambda g: (-k.bedarf.get(g, 0), g))
+    return {
+        "kueche_neu": [zeile(g) for g in ordnung if g in neu],
+        "kueche_grund": [zeile(g) for g in ordnung if g not in neu and k.katalog[g].grundausstattung],
+        "kueche_weitere": [zeile(g) for g in ordnung if g not in neu and not k.katalog[g].grundausstattung],
+        "kueche_machbar": sum(1 for r in rezepte if k.machbar(r)),
+        "kueche_rezepte": len(rezepte),
+    }
 
 
 #: Anzeige je Richtung: Abzeichen im Kopf und die CSS-Klasse des Webs.
@@ -239,9 +257,14 @@ async def profile_update_geraete(
     request: Request,
     db: Session = Depends(get_db),
 ):
+    from app.services import kueche
     form = await request.form()
-    fehlend = [g for g in form.getlist("fehlt[]") if g]
-    ProfileService(db).update({"fehlende_geraete": fehlend})
+    svc = ProfileService(db)
+    # ``gezeigt[]`` sind alle Geraete auf der Seite: wer speichert, hat ueber
+    # jedes davon entschieden. Ein Geraet, das erst danach in den Katalog
+    # kommt, bleibt neu.
+    kueche.setzen(db, svc.get_or_create(), [g for g in form.getlist("habe[]") if g],
+                  [g for g in form.getlist("gezeigt[]") if g])
     db.commit()
     return RedirectResponse(url="/profil?flash=K%C3%BCche+gespeichert", status_code=303)
 

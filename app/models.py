@@ -260,6 +260,27 @@ class BodyMetric(Base):
 # User Profile (Singleton, id=1)
 # ---------------------------------------------------------------------------
 
+class KuechenGeraet(Base):
+    """Ein Geraet aus dem Rezept-Vault (``geraete/``), Projektion wie Recipe.
+
+    Global wie der Katalog. ``grundausstattung`` heisst: ist das Geraet fuer
+    einen Nutzer neu, gilt es als vorhanden statt als fehlend. ``ersatz`` sind
+    Geraete, mit denen ein Rezept trotzdem geht (Messer statt Sparschaeler).
+    """
+    __tablename__ = "kuechen_geraet"
+
+    name: Mapped[str] = mapped_column(String(100), primary_key=True)
+    kennung: Mapped[str] = mapped_column(String(100), nullable=False, unique=True)
+    grundausstattung: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False,
+                                                   server_default="0")
+    ersatz_json: Mapped[str | None] = mapped_column(Text)
+    beschreibung: Mapped[str | None] = mapped_column(Text)
+
+    @property
+    def ersatz(self) -> list[str]:
+        return _json_load(self.ersatz_json) or []
+
+
 class UserProfile(Base):
     __tablename__ = "user_profile"
 
@@ -279,16 +300,31 @@ class UserProfile(Base):
     target_weight_kg: Mapped[float | None] = mapped_column(Float)
     kcal_target_override: Mapped[int | None] = mapped_column(Integer)
     excluded_ingredient_ids_json: Mapped[str | None] = mapped_column(Text)
-    # Kuechen-Filter: Geraete (Namen aus dem Rezept-Vault), die fehlen.
+    # Stillgelegt seit 2026-11-22 (Migration 0024): die Liste "fehlt mir"
+    # liess jedes Geraet, das neue Rezepte mitbrachten, still als vorhanden
+    # gelten. Wahr ist jetzt der Bestand unten (app/services/kueche.py).
     fehlende_geraete_json: Mapped[str | None] = mapped_column(Text)
+    # Kuechen-Bestand: was da ist, und welche Geraete der Nutzer schon einmal
+    # entschieden hat. Ein Katalog-Geraet ausserhalb von ``bekannte`` ist neu
+    # und gilt als fehlend, bis er es bestaetigt (Grundausstattung ausgenommen).
+    vorhandene_geraete_json: Mapped[str | None] = mapped_column(Text)
+    bekannte_geraete_json: Mapped[str | None] = mapped_column(Text)
 
     @property
-    def fehlende_geraete(self) -> list[str]:
-        return _json_load(self.fehlende_geraete_json) or []
+    def vorhandene_geraete(self) -> list[str]:
+        return _json_load(self.vorhandene_geraete_json) or []
 
-    @fehlende_geraete.setter
-    def fehlende_geraete(self, val: list[str]):
-        self.fehlende_geraete_json = _json_default(sorted(set(val)))
+    @vorhandene_geraete.setter
+    def vorhandene_geraete(self, val: list[str]):
+        self.vorhandene_geraete_json = _json_default(sorted(set(val)))
+
+    @property
+    def bekannte_geraete(self) -> list[str]:
+        return _json_load(self.bekannte_geraete_json) or []
+
+    @bekannte_geraete.setter
+    def bekannte_geraete(self, val: list[str]):
+        self.bekannte_geraete_json = _json_default(sorted(set(val)))
 
     # Haushalt (Owner 2026-11-03: zwei Personen, einer bedient). Wie viele
     # essen mit, und welche Mahlzeit gilt fuer alle (app/services/haushalt.py).

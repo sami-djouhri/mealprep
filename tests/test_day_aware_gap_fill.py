@@ -1,15 +1,8 @@
 """Tests for day-aware cumulative macro gap-fill scoring."""
 
-from datetime import date, timedelta
+from datetime import date
 
-from app.models import (
-    GoalPhase,
-    Ingredient,
-    MealSlot,
-    Recipe,
-    RecipeIngredient,
-    UserProfile,
-)
+from app.models import Ingredient, MealSlot, Recipe, RecipeIngredient, UserProfile
 from app.schemas import DailyMacroTargets, DayNutritionContext, NutritionInfo
 from app.services.meal_decision import MealDecisionEngine
 from app.services.profile import ProfileService

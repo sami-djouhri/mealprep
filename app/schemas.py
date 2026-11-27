@@ -239,6 +239,7 @@ class UserProfileUpdate(BaseModel):
     kcal_target_override: int | None = Field(None, ge=800, le=10000)
     excluded_ingredient_ids: list[int] | None = None
     fehlende_geraete: list[str] | None = None
+    vorhandene_geraete: list[str] | None = None
 
 
 class UserProfileOut(BaseModel):
@@ -254,6 +255,8 @@ class UserProfileOut(BaseModel):
     kcal_target_override: int | None
     excluded_ingredient_ids: list[int] = Field(default_factory=list)
     fehlende_geraete: list[str] = Field(default_factory=list)
+    vorhandene_geraete: list[str] = Field(default_factory=list)
+    neue_geraete: list[str] = Field(default_factory=list)
 
     model_config = {"from_attributes": True}
 
@@ -263,13 +266,6 @@ class TDEEOut(BaseModel):
     tdee: float
     activity_level: str
     multiplier: float
-
-
-class BodyMetricCreate(BaseModel):
-    weight_kg: float
-    metric_date: date | None = None
-    body_fat_pct: float | None = None
-    waist_cm: float | None = None
 
 
 class BodyMetricOut(BaseModel):

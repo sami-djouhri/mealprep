@@ -7,22 +7,13 @@ from datetime import date, datetime, time, timedelta
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import func as sa_func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.db import get_db
 from app.domain import DomainError
-from app.models import (
-    GoalPhase,
-    Ingredient,
-    IntakeItem,
-    MealSlot,
-    Recipe,
-    RecipeIngredient,
-    Supplement,
-    SupplementLog,
-)
+from app.models import GoalPhase, IntakeItem, MealSlot, Recipe, Supplement, SupplementLog
 
 log = logging.getLogger(__name__)
 from app.schemas import (

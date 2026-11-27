@@ -6,21 +6,14 @@ Uses LagerAdapter for ingredient availability and expiry checks.
 from __future__ import annotations
 
 import logging
-from datetime import date, timedelta
+from datetime import timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.config import settings
 from app.models import GoalPhase, MealSlot, Recipe, RecipeHidden, RecipeIngredient, UserProfile
-from app.schemas import (
-    DailyMacroTargets,
-    DayNutritionContext,
-    DecisionResult,
-    GoalMatchInfo,
-    NutritionInfo,
-    ScoreBreakdown,
-)
+from app.schemas import DayNutritionContext, DecisionResult, GoalMatchInfo, ScoreBreakdown
 from app.services import haushalt, vorliebe
 from app.services.lager_adapter import LagerAdapter
 
@@ -92,6 +85,7 @@ class MealDecisionEngine:
         # Kuechen-Filter. None heisst: aus dem Profil lesen. So wirkt er an
         # jeder Stelle, die eine Engine baut, ohne dass jede ihn durchreicht.
         self._fehlende_geraete = fehlende_geraete
+        self._kuechen_stand = None
         # Vorliebe je Rezept aus Duell und Rueckmeldungen, einmal je Engine.
         self._vorliebe: dict[int, float] | None = None
         # Probierliste („kenn ich nicht"), einmal je Engine.
@@ -606,16 +600,20 @@ class MealDecisionEngine:
                     for ri in r.ingredients
                 )
             ]
-        fehlend = self._geraete_die_fehlen()
-        if fehlend:
+        if self._fehlende_geraete is not None:
+            fehlend = self._fehlende_geraete
             recipes = [r for r in recipes if not fehlend.intersection(r.geraete)]
+        else:
+            kueche = self._kueche()
+            recipes = [r for r in recipes if kueche.machbar(r.geraete)]
         return recipes
 
-    def _geraete_die_fehlen(self) -> set[str]:
-        if self._fehlende_geraete is None:
-            profil = self.db.execute(select(UserProfile)).scalars().first()
-            self._fehlende_geraete = set(profil.fehlende_geraete) if profil else set()
-        return self._fehlende_geraete
+    def _kueche(self):
+        """Kuechen-Bestand aus dem Profil, einmal je Engine (app/services/kueche.py)."""
+        if self._kuechen_stand is None:
+            from app.services import kueche
+            self._kuechen_stand = kueche.stand(self.db)
+        return self._kuechen_stand
 
     def _build_explanation(
         self,

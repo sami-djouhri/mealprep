@@ -146,3 +146,14 @@ class MockFitnessAdapter:
 @pytest.fixture
 def mock_lager():
     return MockLagerAdapter()
+
+
+@pytest.fixture(autouse=True)
+def _koerper_zentral_aus(monkeypatch):
+    """Kein Test spricht shell-api an, ausser er stellt den Baustein selbst ein."""
+    from app.services import koerper_zentral
+
+    koerper_zentral._vergessen()
+    monkeypatch.setattr(koerper_zentral, "_geheimnis", lambda: "")
+    yield
+    koerper_zentral._vergessen()

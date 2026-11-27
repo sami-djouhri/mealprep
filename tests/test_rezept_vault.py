@@ -216,3 +216,31 @@ def test_ersetzt_und_aliases_werden_geprueft(vault):
     text = "\n".join(e.value.befunde)
     assert "ersetzt muss eine Liste von Kennungen" in text
     assert "Alias 'Hähnchen mit Reis' ist schon Name" in text
+
+
+def test_geraete_mit_grundausstattung_und_ersatz_landen_in_der_tabelle(db, vault):
+    from app.models import KuechenGeraet
+    _schreiben(vault, "geraete", "Topf",
+               "---\ntyp: geraet\nkennung: topf\ngrundausstattung: true\n---\n\nZum Kochen.\n\nMehr.\n")
+    _schreiben(vault, "geraete", "Schüssel",
+               '---\ntyp: geraet\nkennung: schuessel\nersatz: ["[[Topf]]"]\n---\n')
+    rv.einspielen(db, rv.lesen(vault))
+    zeilen = {g.name: g for g in db.execute(select(KuechenGeraet)).scalars()}
+    assert set(zeilen) == {"Herd", "Schüssel", "Topf"}
+    assert zeilen["Topf"].grundausstattung and zeilen["Topf"].beschreibung == "Zum Kochen."
+    assert zeilen["Schüssel"].ersatz == ["Topf"] and not zeilen["Schüssel"].grundausstattung
+    (vault / "geraete" / "Herd.md").unlink()
+    _schreiben(vault, "techniken", "Reis kochen",
+               '---\ntyp: technik\nkennung: reis-kochen\ngeraete: ["[[Topf]]"]\n---\n')
+    rv.einspielen(db, rv.lesen(vault))
+    assert {g.name for g in db.execute(select(KuechenGeraet)).scalars()} == {"Schüssel", "Topf"}
+
+
+def test_geraete_felder_werden_geprueft(vault):
+    _schreiben(vault, "geraete", "Topf",
+               '---\ntyp: geraet\nkennung: topf\ngrundausstattung: ja\nersatz: ["[[Topf]]", "[[Wok]]"]\n---\n')
+    with pytest.raises(rv.VaultFehler) as e:
+        rv.lesen(vault)
+    text = "\n".join(e.value.befunde)
+    for erwartet in ("grundausstattung muss true oder false", "nennt das Geraet selbst", "[[Wok]]"):
+        assert erwartet in text

@@ -133,20 +133,62 @@
 <button type="submit" style="margin-bottom:1.5rem">Profil speichern</button>
 </form>
 
-<section>
-  <h2>Meine Küche</h2>
-  <p style="color:var(--fg-muted);margin-bottom:0.75rem">Hake an, was dir fehlt. Rezepte, die so ein Gerät brauchen, werden nicht mehr geplant; in der Rezeptliste bleiben sie mit Hinweis sichtbar. Die Zahl sagt, wie viele Rezepte das Gerät brauchen.</p>
-  <form method="post" action="/profil/geraete">
-    <div style="display:flex;flex-wrap:wrap;gap:0.5rem;margin-bottom:0.75rem">
-      {% for name, anzahl in alle_geraete %}
-      <label class="filter-chip{{ ' active' if name in profile.fehlende_geraete }}" style="cursor:pointer">
-        <input type="checkbox" name="fehlt[]" value="{{ name }}" {{ 'checked' if name in profile.fehlende_geraete }}
-               onchange="this.closest('label').classList.toggle('active', this.checked)">
-        <span>{{ name }}</span> <span style="color:var(--fg-muted)">{{ anzahl }}</span>
+{% macro geraet_kachel(g, neu=false) %}
+      <label class="geraet-kachel{{ ' hat' if g.hat }}{{ ' ist-neu' if neu }}"{% if g.beschreibung %} title="{{ g.beschreibung }}"{% endif %}>
+        <input type="checkbox" name="habe[]" value="{{ g.name }}" {{ 'checked' if g.hat }}
+               onchange="this.closest('label').classList.toggle('hat', this.checked)">
+        <input type="hidden" name="gezeigt[]" value="{{ g.name }}">
+        <span class="geraet-haken" aria-hidden="true"></span>
+        <span class="geraet-text">
+          <span class="geraet-name">{{ g.name }}</span>
+          <span class="geraet-zusatz">
+            {%- if not g.hat and g.gewinn %}<span class="geraet-gewinn">+{{ g.gewinn }} Rezept{{ 'e' if g.gewinn != 1 }}</span>
+            {%- elif not g.hat and g.ersatz %}{{ g.ersatz | join(", ") }} reicht
+            {%- elif g.rezepte %}in {{ g.rezepte }} Rezept{{ 'en' if g.rezepte != 1 }}
+            {%- else %}in keinem Rezept{% endif -%}
+          </span>
+        </span>
       </label>
-      {% endfor %}
+{% endmacro %}
+<section id="kueche" class="kueche">
+  <div class="kueche-kopf">
+    <h2>Meine Küche</h2>
+    {% set anteil = (100 * kueche_machbar / kueche_rezepte) | round | int if kueche_rezepte else 0 %}
+    <div class="kueche-stand" aria-label="{{ kueche_machbar }} von {{ kueche_rezepte }} Rezepten gehen mit deiner Küche">
+      <span class="kueche-zahl"><b>{{ kueche_machbar }}</b> von {{ kueche_rezepte }} Rezepten möglich</span>
+      <span class="kueche-balken"><span style="width:{{ anteil }}%"></span></span>
     </div>
-    <button type="submit">Küche speichern</button>
+  </div>
+  <p class="kueche-erklaerung">Hake an, was du hast. Geplant und vorgeschlagen wird nur, was damit geht; ein Ersatz zählt mit (Messer statt Sparschäler). Bei fehlenden Geräten steht, wie viele Rezepte sie allein freischalten würden.</p>
+  <form method="post" action="/profil/geraete">
+    {% if kueche_neu %}
+    <div class="kueche-neu">
+      <h3>Neu im Katalog</h3>
+      <p>Kam mit neuen Rezepten dazu und gilt als nicht vorhanden, bis du es einträgst.</p>
+      <div class="geraete-raster">
+      {% for g in kueche_neu %}{{ geraet_kachel(g, true) }}{% endfor %}
+      </div>
+    </div>
+    {% endif %}
+    {% if kueche_weitere %}
+    <h3 class="kueche-rubrik">Geräte</h3>
+    <div class="geraete-raster">
+      {% for g in kueche_weitere %}{{ geraet_kachel(g) }}{% endfor %}
+    </div>
+    {% endif %}
+    {% if kueche_grund %}
+    {% set grund_da = kueche_grund | selectattr("hat") | list | length %}
+    <details class="kueche-grund"{% if grund_da < kueche_grund | length %} open{% endif %}>
+      <summary>Grundausstattung <span>{{ grund_da }} von {{ kueche_grund | length }} vorhanden</span></summary>
+      <div class="geraete-raster">
+        {% for g in kueche_grund %}{{ geraet_kachel(g) }}{% endfor %}
+      </div>
+    </details>
+    {% endif %}
+    <div class="kueche-fuss">
+      <button type="submit">Küche speichern</button>
+      <a class="btn-secondary" href="/rezepte">Passende Rezepte ansehen</a>
+    </div>
   </form>
 </section>
 

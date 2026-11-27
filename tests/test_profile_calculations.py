@@ -140,24 +140,6 @@ def test_macro_targets_kcal_override(db):
     assert targets.kcal == 2000.0
 
 
-def test_body_metric_syncs_profile(db):
-    """add_body_metric updates the profile's weight, body_fat_pct, and waist_cm."""
-    profile = UserProfile(id=1, height_cm=180, weight_kg=80, sex="male", activity_level="moderate")
-    db.add(profile)
-    db.flush()
-
-    svc = ProfileService(db)
-    bm = svc.add_body_metric(weight_kg=78.5, body_fat_pct=14.0, waist_cm=84.0)
-
-    db.refresh(profile)
-    assert profile.weight_kg == 78.5
-    assert profile.body_fat_pct == 14.0
-    assert profile.waist_cm == 84.0
-    assert bm.weight_kg == 78.5
-    assert bm.body_fat_pct == 14.0
-    assert bm.waist_cm == 84.0
-
-
 def test_get_or_create_singleton(db):
     """get_or_create should always return id=1 profile."""
     svc = ProfileService(db)

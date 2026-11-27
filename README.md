@@ -6,7 +6,7 @@
 ![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)
 
 Recipes, a weekly plan, and the shopping list that falls out of the two. Part of
-the [Saganta Suite](https://github.com/sami-djouhri/saganta-suite), usable on
+the [Saganta Suite](https://github.com/sami-djouhri/saganta), usable on
 its own. All user-facing text is German.
 
 ## The point of it inside the suite

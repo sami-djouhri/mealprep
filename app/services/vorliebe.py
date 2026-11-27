@@ -65,6 +65,7 @@ from app.domain import DomainError
 from app.models import Ingredient, Recipe, RecipeIngredient, UserProfile, VorliebeUrteil
 from app.services import bilder
 from app.services.recipes import RecipesService
+from app.services.kueche import stand as kueche_stand
 
 ZIELE = ("rezept", "zutat")
 VERGLEICHE = ("duell", "gleich")
@@ -229,9 +230,9 @@ def _rezept_bestand(db: Session) -> list[Recipe]:
     lohnt kein Duell."""
     p = _profil(db)
     aus = list(p.excluded_ingredient_ids) if p else []
-    fehlend = set(p.fehlende_geraete) if p else set()
+    kueche = kueche_stand(db, p)
     rezepte = RecipesService(db).list_all(excluded_ingredient_ids=aus or None)
-    return [r for r in rezepte if not fehlend.intersection(r.geraete)]
+    return [r for r in rezepte if kueche.machbar(r.geraete)]
 
 
 def _zutat_bestand(db: Session, rezepte: list[Recipe]) -> dict[int, Ingredient]:

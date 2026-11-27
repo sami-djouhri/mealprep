@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session, object_session
 
 from app.db import get_db
 from app.domain import DomainError
-from app.models import GoalPhase, Ingredient, MealSlot, Recipe, RecipeIngredient
+from app.models import Ingredient, MealSlot, Recipe, RecipeIngredient
 from app.schemas import (
     DayNutritionContext,
     GoalMatchInfo,
@@ -110,9 +110,10 @@ def _ingredient_categories(r: Recipe) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
-def _fehlende_geraete(db: Session) -> list[str]:
-    """Kuechen-Filter aus dem Profil, fuer den Hinweis an Rezepten."""
-    return ProfileService(db).get_or_create().fehlende_geraete
+def _kueche(db: Session):
+    """Kuechen-Bestand aus dem Profil, fuer Hinweis und Filter an Rezepten."""
+    from app.services import kueche
+    return kueche.stand(db, ProfileService(db).get_or_create())
 
 
 def _get_excluded_ids(db: Session) -> list[int]:
@@ -371,10 +372,15 @@ def recipes_list_page(
     max_kcal: float | None = Query(None, description="max kcal"),
     flash: str = Query("", alias="flash"),
     show_hidden: bool = Query(False, description="ausgeblendete Rezepte anzeigen"),
+    # Standard: nur, was mit der eigenen Kueche geht (Owner 2026-11-22). Der
+    # Rest bleibt einen Klick entfernt, mit Zahl, damit nichts still fehlt.
+    auch_ohne_geraet: bool = Query(False, description="auch Rezepte zeigen, fuer die ein Geraet fehlt"),
     db: Session = Depends(get_db),
 ):
     svc = RecipesService(db)
     excluded = _get_excluded_ids(db)
+    kueche = _kueche(db)
+    nur_machbar = not auch_ohne_geraet
     tag_list = [t.strip() for t in tags.split(",") if t.strip()] if tags else None
     has_filter = q or tag_list or max_time or max_kcal
     if has_filter:
@@ -388,6 +394,9 @@ def recipes_list_page(
         )
 
     hidden_ids = svc.hidden_recipe_ids()
+    nicht_machbar = sum(1 for r in recipes if not kueche.machbar(r.geraete))
+    if nur_machbar:
+        recipes = [r for r in recipes if kueche.machbar(r.geraete)]
 
     # Build recipe output with ingredient categories for canvas
     items = []
@@ -434,7 +443,9 @@ def recipes_list_page(
         pass
 
     return templates.TemplateResponse(request, "recipes_list.html", {
-        "fehlende_geraete": _fehlende_geraete(db),
+        "kueche": kueche,
+        "nur_machbar": nur_machbar,
+        "nicht_machbar": nicht_machbar,
         "show_hidden": show_hidden,
         "hidden_count": len(hidden_ids),
         "request": request,
@@ -703,7 +714,7 @@ def recipe_detail_page(
             "optional": ri.optional_bool,
         })
     return templates.TemplateResponse(request, "recipe_detail.html", {
-        "fehlende_geraete": _fehlende_geraete(db),
+        "kueche": _kueche(db),
         "request": request,
         "recipe": out,
         "ingredients": ingredients,

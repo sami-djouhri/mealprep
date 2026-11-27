@@ -134,10 +134,24 @@ def test_katalogrezept_laesst_sich_nicht_aendern(welt):
 
 def test_kueche_und_nachtragen(welt):
     db = welt["db"]
+    welt["rezept"].geraete_json = '["Standmixer", "Topf"]'
+    db.commit()
     aus = _ab(db, {"op": "k1", "art": "kueche", "fehlend": ["Standmixer"]},
               {"op": "n1", "art": "nachtragen", "label": "Döner", "kcal": 700, "datum": TAG})
     assert aus.profil.fehlende_geraete == ["Standmixer"]
+    assert aus.profil.vorhandene_geraete == ["Topf"]
     assert [i.label for i in aus.stand.adhoc_intakes] == ["Döner"]
+
+
+def test_kueche_neuer_weg_mit_bestand(welt):
+    db = welt["db"]
+    welt["rezept"].geraete_json = '["Standmixer", "Topf", "Waffeleisen"]'
+    db.commit()
+    aus = _ab(db, {"op": "k1", "art": "kueche", "habe": ["Topf"], "gezeigt": ["Topf", "Standmixer"]})
+    assert aus.profil.vorhandene_geraete == ["Topf"]
+    # Nie gezeigt, also weiter neu und nicht vorhanden.
+    assert aus.profil.neue_geraete == ["Waffeleisen"]
+    assert aus.profil.fehlende_geraete == ["Standmixer", "Waffeleisen"]
 
 
 def test_wahl_ueber_den_abgleich_genau_einmal_und_ganz_zurueck(welt, db):

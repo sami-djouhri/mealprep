@@ -60,7 +60,7 @@ PLAN = mechanik.Plan(
     ),
     # Der Zutaten-Stamm gehoert allen und niemandem: er traegt keine
     # Mandantenspalte und ist Nachschlagewerk, nicht Nutzerbestand.
-    gemeinsam=frozenset({"ingredient"}),
+    gemeinsam=frozenset({"ingredient", "kuechen_geraet"}),
 )
 
 

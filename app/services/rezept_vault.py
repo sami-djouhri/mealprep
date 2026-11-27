@@ -16,7 +16,9 @@ Verweise sind Obsidian-Links (``[[Anbraten]]``):
 - ``rezepte/``   Eigenschaften, ``## Zutaten`` als Liste, ``## Zubereitung``
 - ``zutaten/``   Naehrwerte je 100, Einheit, Haltbarkeit
 - ``techniken/`` welche Geraete eine Technik braucht
-- ``geraete/``   der Endpunkt, an dem spaeter der Kuechen-Filter ansetzt
+- ``geraete/``   der Kuechen-Filter (``app/services/kueche.py``): optional
+  ``grundausstattung: true`` (gilt als vorhanden, bis der Nutzer es abwaehlt)
+  und ``ersatz`` (Links auf Geraete, mit denen ein Rezept trotzdem geht)
 - ``bilder/``    Rezeptbilder; das Rezept nennt seins im Feld ``bild`` samt
   Quelle, Urheber und Lizenz (Entscheid 2026-11-04: aus dem Kiwix-Bestand
   im Haus, nie zur Laufzeit von draussen)
@@ -64,7 +66,7 @@ FELDER = {
     "zutat": ({"typ", "kennung", "kategorie", "einheit", "haltbarkeit"},
               {"naehrwerte_100", "packungen", "synonyme", "wissen"}),
     "technik": ({"typ", "kennung"}, {"geraete", "wissen"}),
-    "geraet": ({"typ", "kennung"}, {"wissen"}),
+    "geraet": ({"typ", "kennung"}, {"wissen", "grundausstattung", "ersatz"}),
 }
 
 KENNUNG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
@@ -132,11 +134,21 @@ class Rezept:
 
 
 @dataclass
+class Geraet:
+    name: str
+    kennung: str
+    grundausstattung: bool = False
+    ersatz: list[str] = field(default_factory=list)
+    beschreibung: str = ""
+
+
+@dataclass
 class Bestand:
     rezepte: list[Rezept] = field(default_factory=list)
     zutaten: list[Zutat] = field(default_factory=list)
     techniken: dict[str, list[str]] = field(default_factory=dict)
     geraete: list[str] = field(default_factory=list)
+    geraet_notizen: list[Geraet] = field(default_factory=list)
     fingerabdruck: str = ""
 
 
@@ -244,6 +256,21 @@ def lesen(pfad: Path) -> Bestand:
         return namen
 
     bestand = Bestand(geraete=sorted(notizen["geraet"]))
+
+    for name, (daten, rumpf) in sorted(notizen["geraet"].items()):
+        ort = f"geraete/{name}.md"
+        grund = daten.get("grundausstattung", False)
+        if not isinstance(grund, bool):
+            befunde.append(f"{ort}: grundausstattung muss true oder false sein")
+            grund = False
+        ersatz = verweise(ort, daten, "ersatz", "geraet")
+        if name in ersatz:
+            befunde.append(f"{ort}: ersatz nennt das Geraet selbst")
+        bestand.geraet_notizen.append(Geraet(
+            name=name, kennung=str(daten.get("kennung")), grundausstattung=grund,
+            ersatz=[e for e in ersatz if e != name],
+            beschreibung=rumpf.strip().split("\n\n")[0].strip(),
+        ))
 
     for name, (daten, _) in notizen["technik"].items():
         bestand.techniken[name] = verweise(f"techniken/{name}.md", daten, "geraete", "geraet")
@@ -387,8 +414,8 @@ def einspielen(db, bestand: Bestand, max_entfernen: int = MAX_ENTFERNEN) -> dict
 
     from sqlalchemy import select
 
-    from app.models import (Ingredient, MealSlot, Recipe, RecipeHidden, RecipeIngredient,
-                            RezeptFoto)
+    from app.models import (Ingredient, KuechenGeraet, MealSlot, Recipe, RecipeHidden,
+                            RecipeIngredient, RezeptFoto)
 
     bericht = {"zutaten_neu": 0, "zutaten_geaendert": 0, "rezepte_neu": 0,
                "rezepte_geaendert": 0, "rezepte_entfernt": [], "rezepte_zusammengefuehrt": [],
@@ -412,6 +439,26 @@ def einspielen(db, bestand: Bestand, max_entfernen: int = MAX_ENTFERNEN) -> dict
 
     def json_gleich(spalte, wert):
         return (json.loads(spalte) if spalte else None) == wert
+
+    # --- Geraete (Kuechen-Filter) ----------------------------------------
+    # Kein Schutz wie bei Rezepten: an einer Geraete-Zeile haengt nichts als
+    # ihre Eigenschaften, der Bestand des Nutzers merkt sich Namen.
+    geraete_ist = {g.kennung: g for g in _alle(db, select(KuechenGeraet))}
+    vault_geraete = {g.kennung for g in bestand.geraet_notizen}
+    for kennung, g in geraete_ist.items():
+        if kennung not in vault_geraete:
+            db.delete(g)
+    db.flush()
+    for v in bestand.geraet_notizen:
+        g = geraete_ist.get(v.kennung)
+        if g is None:
+            g = KuechenGeraet(kennung=v.kennung, name=v.name)
+            db.add(g)
+        g.name = v.name
+        g.grundausstattung = v.grundausstattung
+        g.ersatz_json = json.dumps(v.ersatz, ensure_ascii=False) if v.ersatz else None
+        g.beschreibung = v.beschreibung or None
+    db.flush()
 
     # --- Zutaten ---------------------------------------------------------
     nach_kennung = {z.kennung: z for z in zutaten if z.kennung}

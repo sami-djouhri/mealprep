@@ -33,12 +33,3 @@ UNIT_ALIASES: dict[str, str] = {
 def normalise_unit(raw: str) -> str:
     low = raw.strip().lower()
     return UNIT_ALIASES.get(low, low)
-
-
-def assert_unit_compatible(a: str, b: str) -> None:
-    na, nb = normalise_unit(a), normalise_unit(b)
-    if na != nb:
-        raise DomainError(
-            f"Einheiten inkompatibel: {a!r} vs {b!r}",
-            {"unit_a": a, "unit_b": b},
-        )

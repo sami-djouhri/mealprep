@@ -2,12 +2,11 @@
 
 from datetime import date
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.schemas import (
-    BodyMetricCreate,
     BodyMetricOut,
     DailyMacroTargets,
     TDEEOut,
@@ -24,7 +23,7 @@ def get_profile(db: Session = Depends(get_db)):
     svc = ProfileService(db)
     p = svc.get_or_create()
     db.commit()
-    return _profile_out(p)
+    return _profile_out(p, db)
 
 
 @router.put("", response_model=UserProfileOut)
@@ -33,7 +32,7 @@ def update_profile(body: UserProfileUpdate, db: Session = Depends(get_db)):
     data = body.model_dump(exclude_unset=True)
     p = svc.update(data)
     db.commit()
-    return _profile_out(p)
+    return _profile_out(p, db)
 
 
 @router.get("/tdee", response_model=TDEEOut)
@@ -77,23 +76,12 @@ def get_targets(
     return ziele
 
 
-@router.post("/metrics", response_model=BodyMetricOut, status_code=201)
-def add_metric(body: BodyMetricCreate, db: Session = Depends(get_db)):
-    svc = ProfileService(db)
-    bm = svc.add_body_metric(
-        weight_kg=body.weight_kg,
-        metric_date=body.metric_date,
-        body_fat_pct=body.body_fat_pct,
-        waist_cm=body.waist_cm,
-    )
-    db.commit()
-    return BodyMetricOut(
-        id=bm.id,
-        date=bm.date,
-        weight_kg=bm.weight_kg,
-        body_fat_pct=bm.body_fat_pct,
-        waist_cm=bm.waist_cm,
-    )
+@router.post("/metrics", status_code=410)
+def add_metric():
+    """Stillgelegt seit 2026-11-21: Messungen erfasst Fitness, der aktuelle Wert
+    liegt in shell-api (`/api/me/koerper`). 410 statt still verschluckt, damit
+    ein alter Aufrufer es sieht."""
+    raise HTTPException(410, "Messungen erfasst Fitness; Gewicht und Körperfett stehen zentral in shell-api.")
 
 
 @router.get("/metrics", response_model=list[BodyMetricOut])
@@ -112,7 +100,9 @@ def list_metrics(limit: int = Query(90, ge=1, le=365), db: Session = Depends(get
     ]
 
 
-def _profile_out(p) -> UserProfileOut:
+def _profile_out(p, db: Session) -> UserProfileOut:
+    from app.services import kueche
+    k = kueche.stand(db, p)
     return UserProfileOut(
         id=p.id,
         height_cm=p.height_cm,
@@ -125,5 +115,7 @@ def _profile_out(p) -> UserProfileOut:
         target_weight_kg=p.target_weight_kg,
         kcal_target_override=p.kcal_target_override,
         excluded_ingredient_ids=p.excluded_ingredient_ids,
-        fehlende_geraete=p.fehlende_geraete,
+        fehlende_geraete=k.fehlend,
+        vorhandene_geraete=sorted(k.vorhanden),
+        neue_geraete=k.neu,
     )

@@ -12,7 +12,9 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.models import BodyMetric, GoalPhase, UserProfile
 from app.schemas import DailyMacroTargets
+from app.services import koerper_zentral
 from app.services.fitness_adapter import FitnessAdapter
+from app.tenant_context import current_owner_sub
 
 log = logging.getLogger(__name__)
 
@@ -83,6 +85,35 @@ def _aus_vorgabe(makros: dict, schluessel: str, wert: float) -> float:
     return wert
 
 
+#: Profilspalte -> Feld am zentralen Ort (shell-api `/api/me/koerper`).
+ZENTRAL = {
+    "height_cm": "groesse_cm",
+    "weight_kg": "gewicht_kg",
+    "birth_date": "geburtsdatum",
+    "body_fat_pct": "koerperfett_pct",
+    "sex": "geschlecht",
+}
+_GESCHLECHT = {"male": "m", "female": "w"}
+
+
+def _nach_zentral(spalte: str, wert):
+    if wert is None:
+        return None
+    if spalte == "sex":
+        return _GESCHLECHT.get(wert)
+    if spalte == "birth_date":
+        return wert.isoformat() if isinstance(wert, date) else str(wert)
+    return wert
+
+
+def _von_zentral(spalte: str, wert):
+    if spalte == "sex":
+        return {v: k for k, v in _GESCHLECHT.items()}[wert]
+    if spalte == "birth_date":
+        return date.fromisoformat(str(wert)[:10])
+    return wert
+
+
 class ProfileService:
     def __init__(self, db: Session):
         self.db = db
@@ -98,43 +129,47 @@ class ProfileService:
             profile = UserProfile()
             self.db.add(profile)
             self.db.flush()
+        self._zentral_abgleichen(profile)
         return profile
 
     def update(self, data: dict) -> UserProfile:
         profile = self.get_or_create()
+        data = dict(data)
+        if "fehlende_geraete" in data:
+            # Alter Weg ueber die Fehlliste; der Bestand ist seit 2026-11-22 positiv.
+            from app.services import kueche
+            kueche.setzen_aus_fehlliste(self.db, profile, list(data.pop("fehlende_geraete") or []))
+        if "vorhandene_geraete" in data:
+            from app.services import kueche
+            kueche.setzen(self.db, profile, list(data.pop("vorhandene_geraete") or []))
         for key, val in data.items():
             if hasattr(profile, key) and key != "id":
                 setattr(profile, key, val)
         self.db.flush()
+        # Sofort an den zentralen Ort: der naechste Lesezugriff zieht von dort
+        # und wuerde die Aenderung sonst mit dem alten Stand ueberschreiben.
+        zentral = {ZENTRAL[k]: _nach_zentral(k, data[k]) for k in data if k in ZENTRAL}
+        koerper_zentral.schreiben(current_owner_sub.get(), zentral)
         return profile
 
+    def _zentral_abgleichen(self, profile: UserProfile) -> None:
+        """Koerperdaten vom einen Ort (shell-api) nachziehen; die Spalten hier
+        sind seit 2026-11-21 Zwischenspeicher. Berechnungen lesen weiter das
+        Profil und merken davon nichts."""
+        lokal = {ZENTRAL[k]: _nach_zentral(k, getattr(profile, k)) for k in ZENTRAL}
+        aenderung = koerper_zentral.abgleichen(current_owner_sub.get(), lokal)
+        if not aenderung:
+            return
+        for spalte, feld in ZENTRAL.items():
+            if feld in aenderung:
+                setattr(profile, spalte, _von_zentral(spalte, aenderung[feld]))
+        self.db.flush()
+
     # ----- Body metrics -----
-
-    def add_body_metric(
-        self,
-        weight_kg: float,
-        metric_date: date | None = None,
-        body_fat_pct: float | None = None,
-        waist_cm: float | None = None,
-    ) -> BodyMetric:
-        bm = BodyMetric(
-            date=metric_date or date.today(),
-            weight_kg=weight_kg,
-            body_fat_pct=body_fat_pct,
-            waist_cm=waist_cm,
-        )
-        self.db.add(bm)
-        self.db.flush()
-
-        # Sync weight (and optionally KFA) to profile
-        profile = self.get_or_create()
-        profile.weight_kg = weight_kg
-        if body_fat_pct is not None:
-            profile.body_fat_pct = body_fat_pct
-        if waist_cm is not None:
-            profile.waist_cm = waist_cm
-        self.db.flush()
-        return bm
+    #
+    # Seit 2026-11-21 stillgelegt: Messungen fuehrt Fitness, der aktuelle
+    # Wert liegt in shell-api. Die Tabelle `body_metric` bleibt lesbar
+    # (Altbestand, Loeschplan), es kommt nichts mehr dazu.
 
     def get_metrics(self, limit: int = 90) -> list[BodyMetric]:
         return list(

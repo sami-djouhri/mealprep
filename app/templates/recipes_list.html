@@ -8,7 +8,9 @@
 <div class="flash meldung{% if flash_art == 'fehler' %} meldung-fehler{% else %} meldung-erfolg{% endif %}" role="{% if flash_art == 'fehler' %}alert{% else %}status{% endif %}">{{ flash }}</div>
 {% endif %}
 
+{% set mk = "" if nur_machbar else "&auch_ohne_geraet=1" %}
 <form class="search-bar" method="get" action="/rezepte">
+  {% if not nur_machbar %}<input type="hidden" name="auch_ohne_geraet" value="1">{% endif %}
   <input type="search" name="q" value="{{ q }}" placeholder="Rezept suchen …" aria-label="Rezept suchen">
   {% if tags_active %}
   <input type="hidden" name="tags" value="{{ tags_active }}">
@@ -27,7 +29,7 @@
   <span class="filter-label">Tags:</span>
   <div class="filter-group">
     {% for tag in all_tags %}
-    <a href="/rezepte?q={{ q }}&tags={{ tag }}{% if max_time %}&max_time={{ max_time }}{% endif %}{% if max_kcal %}&max_kcal={{ max_kcal }}{% endif %}"
+    <a href="/rezepte?q={{ q }}{{ mk }}&tags={{ tag }}{% if max_time %}&max_time={{ max_time }}{% endif %}{% if max_kcal %}&max_kcal={{ max_kcal }}{% endif %}"
        class="filter-chip {% if tags_active and tag in tags_active.split(',') %}active{% endif %}">{{ tag | tag_wort }}</a>
     {% endfor %}
   </div>
@@ -37,11 +39,11 @@
   <span class="filter-label">Kochzeit:</span>
   <div class="filter-group">
     {% for t in [10, 15, 20, 30] %}
-    <a href="/rezepte?q={{ q }}{% if tags_active %}&tags={{ tags_active }}{% endif %}&max_time={{ t }}{% if max_kcal %}&max_kcal={{ max_kcal }}{% endif %}"
+    <a href="/rezepte?q={{ q }}{{ mk }}{% if tags_active %}&tags={{ tags_active }}{% endif %}&max_time={{ t }}{% if max_kcal %}&max_kcal={{ max_kcal }}{% endif %}"
        class="filter-chip {% if max_time == t %}active{% endif %}">{{ t }} min</a>
     {% endfor %}
     {% if max_time %}
-    <a href="/rezepte?q={{ q }}{% if tags_active %}&tags={{ tags_active }}{% endif %}{% if max_kcal %}&max_kcal={{ max_kcal }}{% endif %}"
+    <a href="/rezepte?q={{ q }}{{ mk }}{% if tags_active %}&tags={{ tags_active }}{% endif %}{% if max_kcal %}&max_kcal={{ max_kcal }}{% endif %}"
        class="filter-chip">Alle</a>
     {% endif %}
   </div>
@@ -49,24 +51,38 @@
   <span class="filter-label" style="margin-left:0.75rem">Kalorien:</span>
   <div class="filter-group">
     {% for k in [500, 700, 900] %}
-    <a href="/rezepte?q={{ q }}{% if tags_active %}&tags={{ tags_active }}{% endif %}{% if max_time %}&max_time={{ max_time }}{% endif %}&max_kcal={{ k }}"
+    <a href="/rezepte?q={{ q }}{{ mk }}{% if tags_active %}&tags={{ tags_active }}{% endif %}{% if max_time %}&max_time={{ max_time }}{% endif %}&max_kcal={{ k }}"
        class="filter-chip {% if max_kcal == k %}active{% endif %}">{{ k }} kcal</a>
     {% endfor %}
     {% if max_kcal %}
-    <a href="/rezepte?q={{ q }}{% if tags_active %}&tags={{ tags_active }}{% endif %}{% if max_time %}&max_time={{ max_time }}{% endif %}"
+    <a href="/rezepte?q={{ q }}{{ mk }}{% if tags_active %}&tags={{ tags_active }}{% endif %}{% if max_time %}&max_time={{ max_time }}{% endif %}"
        class="filter-chip">Alle</a>
     {% endif %}
   </div>
 </div>
 {% endif %}
 
+<div class="filter-bar">
+  <span class="filter-label">Küche:</span>
+  <div class="filter-group">
+    <a href="/rezepte?q={{ q }}{% if tags_active %}&tags={{ tags_active }}{% endif %}{% if max_time %}&max_time={{ max_time }}{% endif %}{% if max_kcal %}&max_kcal={{ max_kcal }}{% endif %}"
+       class="filter-chip {% if nur_machbar %}active{% endif %}">Geht mit meinen Geräten</a>
+    <a href="/rezepte?q={{ q }}&auch_ohne_geraet=1{% if tags_active %}&tags={{ tags_active }}{% endif %}{% if max_time %}&max_time={{ max_time }}{% endif %}{% if max_kcal %}&max_kcal={{ max_kcal }}{% endif %}"
+       class="filter-chip {% if not nur_machbar %}active{% endif %}">Alle{% if nicht_machbar %} (+{{ nicht_machbar }}){% endif %}</a>
+    <a href="/profil#kueche" class="filter-chip">Geräte ändern</a>
+  </div>
+</div>
+{% if kueche.neu %}
+<div class="kueche-hinweis" role="status"><span>Neu im Katalog: <b>{{ kueche.neu | join(", ") }}</b>. Bis du es einträgst, gilt es als nicht vorhanden.</span> <a href="/profil#kueche">Jetzt eintragen</a></div>
+{% endif %}
+
 <p class="knopf-leiste">
   <a class="btn" href="/rezepte/neu">Neues Rezept</a>
   <a class="btn-secondary" href="/zutaten">Zutaten</a>
   {% if show_hidden %}
-  <a class="btn-secondary" href="/rezepte">Ausgeblendete verbergen</a>
+  <a class="btn-secondary" href="/rezepte?{{ mk }}">Ausgeblendete verbergen</a>
   {% elif hidden_count %}
-  <a class="btn-secondary" href="/rezepte?show_hidden=1">Ausgeblendete anzeigen ({{ hidden_count }})</a>
+  <a class="btn-secondary" href="/rezepte?show_hidden=1{{ mk }}">Ausgeblendete anzeigen ({{ hidden_count }})</a>
   {% endif %}
 </p>
 
@@ -74,7 +90,7 @@
 <div class="rezept-raster">
   {% for r in recipes %}
   {% set n = r.nutrition_per_portion %}
-  {% set fehlt = r.geraete | select("in", fehlende_geraete) | list %}
+  {% set fehlt = kueche.luecken(r.geraete) %}
   {% set gm = goal_match_map.get(r.id) if goal_match_map else None %}
   <article class="rezept-kachel{% if r.hidden %} ist-aus{% endif %}">
     <a class="rezept-kachel-bild" href="/rezepte/{{ r.id }}" tabindex="-1" aria-hidden="true">

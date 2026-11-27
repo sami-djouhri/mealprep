@@ -60,8 +60,10 @@
   <div class="rezept-geraete">
     {% if recipe.techniken %}<p>Techniken: {{ recipe.techniken | join(", ") }}</p>{% endif %}
     {% if recipe.geraete %}<p>Geräte: {{ recipe.geraete | join(", ") }}</p>{% endif %}
-    {% set fehlt = recipe.geraete | select("in", fehlende_geraete) | list %}
-    {% if fehlt %}<p style="color:var(--fg-muted)">Fehlt in deiner Küche: {{ fehlt | join(", ") }}. Dieses Rezept wird nicht geplant.</p>{% endif %}
+    {% set fehlt = kueche.luecken(recipe.geraete) %}
+    {% set statt = kueche.ersetzt(recipe.geraete) %}
+    {% if fehlt %}<p style="color:var(--fg-muted)">Fehlt in deiner Küche: {{ fehlt | join(", ") }}. Dieses Rezept wird nicht geplant. <a href="/profil#kueche">Geräte ändern</a></p>{% endif %}
+    {% if statt %}<p class="geraet-ersatz">Geht auch so: {% for g, e in statt.items() %}{{ e }} statt {{ g }}{{ ", " if not loop.last }}{% endfor %}.</p>{% endif %}
   </div>
 </section>
 {% endif %}

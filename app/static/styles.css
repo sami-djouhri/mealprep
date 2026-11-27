@@ -3748,3 +3748,97 @@ select:focus-visible,
   .date-nav { flex-wrap: wrap; row-gap: var(--saganta-abstand-2); }
   .date-nav-label { font-size: var(--saganta-text-mittel); white-space: nowrap; min-width: 0; }
 }
+
+/* ================================================================
+   MEINE KÜCHE (Profil): Geraete als Kacheln, Stand als Balken
+   ================================================================ */
+
+.kueche-kopf {
+  display: flex; flex-wrap: wrap; align-items: baseline;
+  justify-content: space-between; gap: 0.5rem 1rem;
+}
+.kueche-stand { display: grid; gap: 0.3rem; min-width: 14rem; }
+.kueche-zahl { font-size: var(--saganta-text-fein); color: var(--fg-muted); }
+.kueche-zahl b { color: var(--fg); font-weight: var(--saganta-gewicht-halbfett); }
+.kueche-balken {
+  display: block; height: 6px; border-radius: var(--saganta-radius-pille);
+  background: rgba(var(--glas), 0.08); overflow: hidden;
+}
+.kueche-balken > span {
+  display: block; height: 100%; border-radius: inherit;
+  background: var(--accent-text); transition: width var(--transition-fast);
+}
+.kueche-erklaerung {
+  color: var(--fg-muted); font-size: var(--saganta-text-fein);
+  margin: 0.5rem 0 1rem; max-width: 60ch;
+}
+.kueche-rubrik {
+  font-size: var(--saganta-text-klein); text-transform: uppercase; letter-spacing: 0.06em;
+  color: var(--fg-subtle); margin: 1rem 0 0.5rem;
+}
+.geraete-raster {
+  display: grid; gap: 0.5rem;
+  grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr));
+}
+.geraet-kachel {
+  position: relative; display: flex; align-items: center; gap: 0.6rem;
+  min-height: var(--saganta-tippflaeche); padding: 0.55rem 0.7rem;
+  border-radius: var(--saganta-radius); border: 1px solid var(--glass-border);
+  background: rgba(var(--glas), 0.04); cursor: pointer;
+  transition: background var(--transition-fast), border-color var(--transition-fast);
+}
+.geraet-kachel:hover { background: rgba(var(--glas), 0.08); }
+.geraet-kachel input[type="checkbox"] { position: absolute; opacity: 0; pointer-events: none; }
+.geraet-kachel:has(input:focus-visible) { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.geraet-haken {
+  flex: none; width: 1.15rem; height: 1.15rem; border-radius: var(--saganta-radius-klein);
+  border: 1.5px solid var(--fg-subtle); display: grid; place-items: center;
+}
+.geraet-kachel.hat {
+  border-color: rgba(var(--akzent-k), 0.55); background: rgba(var(--akzent-k), 0.12);
+}
+.geraet-kachel.hat .geraet-haken { background: var(--accent); border-color: var(--accent); }
+.geraet-kachel.hat .geraet-haken::after {
+  content: ""; width: 0.32rem; height: 0.6rem; margin-top: -0.12rem;
+  border: solid var(--auf-akzent); border-width: 0 2px 2px 0; transform: rotate(45deg);
+}
+.geraet-text { display: grid; min-width: 0; line-height: var(--saganta-zeile-eng); }
+.geraet-name { font-weight: var(--saganta-gewicht-mittel); color: var(--fg); }
+.geraet-zusatz { font-size: var(--saganta-text-klein); color: var(--fg-muted); }
+.geraet-gewinn { color: var(--accent-text); font-weight: var(--saganta-gewicht-mittel); }
+.geraet-kachel:not(.hat) .geraet-name { color: var(--fg-muted); }
+.kueche-neu {
+  padding: 0.75rem; margin-bottom: 1rem; border-radius: var(--saganta-radius);
+  background: var(--saganta-warnung-flaeche); border: 1px solid rgb(var(--saganta-warnung-rgb) / .45);
+}
+.kueche-neu h3 { margin: 0 0 0.2rem; font-size: var(--saganta-text-mittel); color: var(--saganta-warnung); }
+.kueche-neu p { margin: 0 0 0.6rem; font-size: var(--saganta-text-fein); color: var(--fg-muted); }
+.kueche-grund { margin-top: 1rem; }
+.kueche-grund summary { cursor: pointer; font-weight: var(--saganta-gewicht-mittel); margin-bottom: 0.5rem; }
+.kueche-grund summary span { color: var(--fg-muted); font-weight: var(--saganta-gewicht); font-size: var(--saganta-text-fein); margin-left: 0.4rem; }
+.kueche-fuss { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1rem; align-items: center; }
+
+/* Rezeptliste: Hinweis auf neue Geraete und der Kuechen-Schalter */
+.kueche-hinweis {
+  display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; align-items: center;
+  padding: 0.6rem 0.8rem; margin: 0.5rem 0 1rem; border-radius: var(--saganta-radius);
+  background: var(--saganta-warnung-flaeche); border: 1px solid rgb(var(--saganta-warnung-rgb) / .45);
+  font-size: var(--saganta-text-fein);
+}
+.kueche-hinweis a { color: var(--saganta-warnung); font-weight: var(--saganta-gewicht-mittel); }
+.rezept-geraete .geraet-ersatz { color: var(--fg-muted); font-size: var(--saganta-text-fein); }
+
+/* Warmes Schwarz (seit 2026-11-25, wie alle Saganta-Apps): Nebel hinter dem
+   Inhalt und Seitentitel in Mono mit Verlauf. Werte aus nachtstudie.css. */
+body {
+  background-image: var(--saganta-nebel);
+  background-attachment: fixed;
+}
+h1 {
+  font-family: var(--saganta-schrift-mono);
+  background-image: var(--saganta-verlauf);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 10px rgb(255 160 0 / 0.35));
+}

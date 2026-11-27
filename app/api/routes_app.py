@@ -69,6 +69,9 @@ class Op(BaseModel):
     intake_id: int | None = None
     supplement_id: int | None = None
     fehlend: list[str] | None = None
+    # kueche ab 2026-11-22: Bestand und die gezeigten (damit entschiedenen) Geraete.
+    habe: list[str] | None = None
+    gezeigt: list[str] | None = None
     ids: list[int] | None = None
     # rezept_anlegen, rezept_aendern (dazu recipe_id), rezept_loeschen (nur recipe_id)
     name: str | None = None
@@ -143,7 +146,11 @@ class Ziele(BaseModel):
 
 
 class Profil(BaseModel):
+    #: Katalog-Geraete, die nicht da sind (ohne Ersatz). Alte Apps lesen nur das.
     fehlende_geraete: list[str] = Field(default_factory=list)
+    #: Seit 2026-11-22: der Bestand, und welche Geraete neu sind (nie bestaetigt).
+    vorhandene_geraete: list[str] = Field(default_factory=list)
+    neue_geraete: list[str] = Field(default_factory=list)
     excluded_ingredient_ids: list[int] = Field(default_factory=list)
     haushalt_personen: int = 1
     # Seit 2026-11-14 das ganze Profil wie auf der Webseite /profil.
@@ -177,10 +184,19 @@ class KatalogRezept(RecipeOut):
     eigen: bool = False
 
 
+class GeraetAus(BaseModel):
+    name: str
+    grundausstattung: bool = False
+    #: Geraete, mit denen ein Rezept trotzdem geht (app/services/kueche.py).
+    ersatz: list[str] = Field(default_factory=list)
+    beschreibung: str = ""
+
+
 class KatalogAus(BaseModel):
     rezepte: list[KatalogRezept] = Field(default_factory=list)
     zutaten: list[ZutatKurz] = Field(default_factory=list)
     geraete: list[str] = Field(default_factory=list)
+    geraete_info: list[GeraetAus] = Field(default_factory=list)
 
 
 # --------------------------------------------------------------------- Arten
@@ -273,7 +289,13 @@ def _ausblenden(db: Session, op: Op, _lager) -> None:
 
 
 def _kueche(db: Session, op: Op, _lager) -> None:
-    ProfileService(db).update({"fehlende_geraete": [g for g in (op.fehlend or []) if g]})
+    from app.services import kueche
+    p = ProfileService(db).get_or_create()
+    if op.habe is not None:
+        # App ab 2026-11-22: Bestand plus die Geraete, ueber die entschieden ist.
+        kueche.setzen(db, p, [g for g in op.habe if g], [g for g in (op.gezeigt or []) if g])
+    else:
+        kueche.setzen_aus_fehlliste(db, p, [g for g in (op.fehlend or []) if g])
 
 
 def _ausschluesse(db: Session, op: Op, _lager) -> None:
@@ -469,8 +491,12 @@ def _profil(db: Session) -> Profil:
     ziele = svc.derive_daily_targets(p)
     tdee = svc.calc_tdee(p)
     kopf = ziel_kopf(svc, p, ziele, tdee)
+    from app.services import kueche
+    k = kueche.stand(db, p)
     return Profil(
-        fehlende_geraete=p.fehlende_geraete,
+        fehlende_geraete=k.fehlend,
+        vorhandene_geraete=sorted(k.vorhanden),
+        neue_geraete=k.neu,
         excluded_ingredient_ids=p.excluded_ingredient_ids,
         haushalt_personen=p.haushalt_personen or 1,
         koerper=Koerper(
@@ -552,6 +578,10 @@ def katalog(db: Session = Depends(get_db)):
     zutaten = [ZutatKurz(id=z.id, name=z.name_canonical, einheit=z.default_unit,
                          kategorie=z.category)
                for z in db.execute(select(Ingredient).order_by(Ingredient.name_canonical)).scalars()]
-    geraete = sorted({g for r in rezepte for g in r.geraete}
-                     | set(ProfileService(db).get_or_create().fehlende_geraete))
-    return KatalogAus(rezepte=rezepte, zutaten=zutaten, geraete=geraete)
+    from app.services import kueche
+    info, _ = kueche.katalog(db)
+    geraete = sorted(info)
+    return KatalogAus(rezepte=rezepte, zutaten=zutaten, geraete=geraete, geraete_info=[
+        GeraetAus(name=g, grundausstattung=info[g].grundausstattung,
+                  ersatz=list(info[g].ersatz), beschreibung=info[g].beschreibung)
+        for g in geraete])

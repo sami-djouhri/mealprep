@@ -1,6 +1,6 @@
 /* ERZEUGT, NICHT VON HAND AENDERN.
  *
- * Quelle: saganta/packages/design-tokens/src/bausteine.css (Pruefsumme 7118bb28e192)
+ * Quelle: saganta/packages/design-tokens/src/bausteine.css (Pruefsumme c454d5be8f72)
  * Werkzeug: saganta/scripts/nachtstudie-erzeugen.py --schreiben
  * Begruendungen stehen in der Quelle. Eine Aenderung hier meldet der Waechter.
  */
@@ -147,12 +147,16 @@
 .btn:active:not(:disabled) { transform: scale(.98); }
 .btn:disabled, .btn[aria-disabled='true'] { opacity: .45; cursor: not-allowed; }
 
-/* Primaer: die eine Hauptaktion einer Ansicht, Messing als Flaeche. */
+/* Primaer: die eine Hauptaktion einer Ansicht, Amber als Flaeche, darueber
+   der Verlauf und ein leiser Schein (Warmes Schwarz, seit 2026-11-25). Nur
+   hier leuchtet es; leuchtet alles, leuchtet nichts. */
 .btn-primary {
   background: var(--saganta-akzent);
+  background-image: var(--saganta-verlauf);
   color: var(--saganta-auf-messing);
+  box-shadow: 0 0 20px -4px rgb(255 160 0 / 0.65);
 }
-.btn-primary:hover:not(:disabled) { background: var(--saganta-akzent-stark); }
+.btn-primary:hover:not(:disabled) { filter: brightness(1.08); }
 
 /* Sekundaer: alles andere, das ein Knopf ist. Der Rand ist `border-stark`
    (3:1, WCAG 1.4.11), nicht der Trennstrich: ein Knopf muss als Knopf
