@@ -22,7 +22,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.services import haushalt
+from app.services import haushalt, saison
 from app.models import (
     Ingredient,
     MealSlot,
@@ -34,6 +34,17 @@ from app.schemas import StrategicInfo
 from app.services.lager_adapter import LagerAdapter, LagerUnavailable
 
 log = logging.getLogger(__name__)
+
+
+def kaufmenge(bedarf: float, davon_ausser_saison: float, bestand: float) -> tuple[float, float]:
+    """(zu kaufen, fehlt und ist nicht zu kaufen).
+
+    Der Bestand deckt zuerst, was ausser Saison gebraucht wird: das ist das,
+    was sich nicht nachkaufen laesst. Erst der Rest geht an die Gerichte in
+    der Saison.
+    """
+    nicht_kaufbar = max(0.0, davon_ausser_saison - bestand)
+    return max(0.0, bedarf - bestand) - nicht_kaufbar, nicht_kaufbar
 
 
 class ShoppingService:
@@ -67,13 +78,24 @@ class ShoppingService:
         Eine Liste aus unbekanntem Bestand ist schlechter als keine: sie
         sieht aus wie eine Auskunft.
         """
+        return self.fehlend_und_ausser_saison(date_from, days_ahead, nur_gewaehlt)[0]
+
+    def fehlend_und_ausser_saison(self, date_from: date, days_ahead: int = 7,
+                                  nur_gewaehlt: bool = False) -> tuple[list[dict], list[dict]]:
+        """Wie ``fehlende_zutaten``, dazu was fehlt und nicht gekauft wird.
+
+        Die zweite Liste nennt je Zutat, was den Gerichten am Tag des Essens
+        ausser Saison fehlt (app/services/saison.py): ``ingredient_id``,
+        ``menge``, ``unit``, ``gerichte``, ``gerichte_tage``. Sie ist ein
+        Hinweis, kein Einkauf.
+        """
         try:
             return self._fehlende_zutaten(date_from, days_ahead, nur_gewaehlt)
         finally:
             self.lager.schnappschuss_verwerfen()
 
     def _fehlende_zutaten(self, date_from: date, days_ahead: int,
-                          nur_gewaehlt: bool = False) -> list[dict]:
+                          nur_gewaehlt: bool = False) -> tuple[list[dict], list[dict]]:
         if self.lager.available and not self.lager.schnappschuss_laden(erneuern=True):
             raise LagerUnavailable(
                 "Bestand nicht messbar. Eine Einkaufsliste aus unbekanntem "
@@ -110,49 +132,58 @@ class ShoppingService:
                 entry = required.setdefault(ri.ingredient_id, {
                     "amount": 0.0, "unit": ri.unit, "reasons": set(),
                     "lager_product_id": ing.lager_product_id if ing else None,
+                    "stueck_g": ing.stueck_g if ing else None,
                 })
                 # Fuer alle, die an diesem Slot mitessen (app/services/haushalt.py)
                 entry["amount"] += ri.amount * haushalt.faktor(slot)
                 entry["reasons"].add("MISSING_FOR_PLAN")
                 entry.setdefault("rezepte", set()).add(slot.planned_recipe_id)
                 entry.setdefault("termine", set()).add((slot.planned_recipe_id, slot.date))
+                if saison.ausser_saison(ing, slot.date):
+                    entry["aus_saison"] = (entry.get("aus_saison", 0.0)
+                                           + ri.amount * haushalt.faktor(slot))
+                    entry.setdefault("aus_termine", set()).add((slot.planned_recipe_id, slot.date))
 
-        # 2) Check shopping rules for min stock
-        #
-        # Hier stand `entry["amount"] = max(entry["amount"], target - avail)`,
-        # und Stufe 3 zog den Bestand danach ein ZWEITES Mal ab. Fuer eine
-        # Zeile, die nur aus dieser Regel kommt, ergab das `target - 2*avail`:
-        # je mehr man im Vorrat hatte, desto weiter unter dem Mindestbestand
-        # landete man nach dem Einkauf. Aufgefallen ist es nie, weil bis zum
-        # 2026-09-13 keine einzige Zutat mit dem Lager verknuepft war und
-        # `avail` deshalb ueberall 0 lieferte. `required` fuehrt jetzt
-        # durchweg den ROHEN Bedarf, abgezogen wird genau einmal in Stufe 3.
-        #
-        # Mit ``nur_gewaehlt`` nicht: die sieben Regeln stammen aus den
-        # Startdaten (Initial Commit), niemand hat sie gesetzt, und auf der
-        # Einkaufsliste standen sie als "fuer den Essensplan". Der Mindestbestand
-        # gehoert ans Lager-Produkt (einkaufsliste/RICHTUNG.md).
         rules = [] if nur_gewaehlt else list(
             self.db.execute(select(ShoppingRule)).scalars().all())
         for rule in rules:
             ing = self.db.get(Ingredient, rule.ingredient_id)
+            if saison.ausser_saison(ing, date_from):
+                continue
             lager_pid = ing.lager_product_id if ing else None
-            avail = self._get_available_from_lager(lager_pid, rule.unit)
+            avail = self._get_available_from_lager(lager_pid, rule.unit,
+                                                   ing.stueck_g if ing else None)
             if avail < rule.min_stock:
                 target = rule.target_stock or rule.min_stock
                 entry = required.setdefault(rule.ingredient_id, {
                     "amount": 0.0, "unit": rule.unit, "reasons": set(),
                     "lager_product_id": lager_pid,
+                    "stueck_g": ing.stueck_g if ing else None,
                 })
                 entry["amount"] = max(entry["amount"], target)
                 entry["reasons"].add("BELOW_MIN_STOCK")
 
         # 3) Subtract available stock (from Lager)
+        #    Was ausser Saison gebraucht wird, nimmt sich den Bestand zuerst:
+        #    der Rest davon ist nicht zu kaufen und steht in ``ausser``.
         lines_data: list[dict] = []
+        ausser: list[dict] = []
         already_listed: set[int] = set()
         for ing_id, req in required.items():
-            avail = self._get_available_from_lager(req.get("lager_product_id"), req["unit"])
-            needed = req["amount"] - avail
+            avail = self._get_available_from_lager(req.get("lager_product_id"), req["unit"],
+                                                   req.get("stueck_g"))
+            needed, nicht_kaufbar = kaufmenge(req["amount"], req.get("aus_saison", 0.0), avail)
+            if nicht_kaufbar > 0.001:
+                ausser.append({
+                    "ingredient_id": ing_id,
+                    "menge": round(nicht_kaufbar, 1),
+                    "unit": req["unit"],
+                    "gerichte": self._gerichte({r for r, _ in req["aus_termine"]}),
+                    "gerichte_tage": self._gerichte_tage(req["aus_termine"]),
+                })
+                # Fuer den Vorlauf in Stufe 4 zaehlt sie als gelistet: wer
+                # schon nicht kaufen kann, kauft auch keinen Vorrat dazu.
+                already_listed.add(ing_id)
             if needed <= 0.001:
                 continue
             ingredient = self.db.get(Ingredient, ing_id)
@@ -178,7 +209,10 @@ class ShoppingService:
             for ing_id, req in required.items():
                 if ing_id in already_listed:
                     continue  # already on the list from Stage 3
-                avail = self._get_available_from_lager(req.get("lager_product_id"), req["unit"])
+                if saison.ausser_saison(self.db.get(Ingredient, ing_id), date_from):
+                    continue  # heute nicht zu kaufen, also auch kein Vorrat
+                avail = self._get_available_from_lager(req.get("lager_product_id"), req["unit"],
+                                                       req.get("stueck_g"))
                 remaining_after_plan = avail - req["amount"]
                 if remaining_after_plan < 0:
                     continue  # handled by Stage 3
@@ -207,7 +241,7 @@ class ShoppingService:
                             "gerichte_tage": self._gerichte_tage(req.get("termine")),
                         })
 
-        return lines_data
+        return lines_data, ausser
 
     def _gerichte_tage(self, termine: set[tuple[int, date]] | None) -> dict[str, list[str]]:
         if not termine:
@@ -360,18 +394,22 @@ class ShoppingService:
                     "amount": 0.0,
                     "unit": ri.unit,
                     "lager_product_id": ing.lager_product_id if ing else None,
+                    "stueck_g": ing.stueck_g if ing else None,
                     "name": ing.name_canonical if ing else f"#{ri.ingredient_id}",
                     "category": ing.category if ing else None,
                 })
                 entry["amount"] += ri.amount * haushalt.faktor(slot)
+                if saison.ausser_saison(ing, slot.date):
+                    entry["aus_saison"] = (entry.get("aus_saison", 0.0)
+                                           + ri.amount * haushalt.faktor(slot))
 
         # Build result with stock comparison
         result: list[dict] = []
         for ing_id, req in required.items():
             in_stock = self._get_available_from_lager(
-                req.get("lager_product_id"), req["unit"]
+                req.get("lager_product_id"), req["unit"], req.get("stueck_g")
             )
-            to_buy = max(0.0, req["amount"] - in_stock)
+            to_buy, nicht_kaufbar = kaufmenge(req["amount"], req.get("aus_saison", 0.0), in_stock)
             result.append({
                 "ingredient_id": ing_id,
                 "ingredient_name": req["name"],
@@ -380,6 +418,8 @@ class ShoppingService:
                 "unit": req["unit"],
                 "in_stock": round(in_stock, 1),
                 "to_buy": round(to_buy, 1),
+                # Fehlt ausser Saison: wird nicht gekauft (app/services/saison.py)
+                "ausser_saison": round(nicht_kaufbar, 1),
             })
 
         # Sort: items to buy first, then alphabetically
@@ -389,10 +429,11 @@ class ShoppingService:
 
     # ----- internal -----
 
-    def _get_available_from_lager(self, lager_product_id: int | None, unit: str) -> float:
+    def _get_available_from_lager(self, lager_product_id: int | None, unit: str,
+                                  stueck_g: float | None = None) -> float:
         if not lager_product_id:
             return 0.0
-        return self.lager.get_available(lager_product_id, unit)
+        return self.lager.verfuegbar(lager_product_id, unit, stueck_g)
 
     @staticmethod
     def _suggest_packs(ingredient: Ingredient, needed: float) -> list[int]:

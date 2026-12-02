@@ -46,7 +46,6 @@ class MockLagerAdapter(LagerAdapter):
         self._expiring: list[dict] = []
         self._critical: list[dict] = []
         self._forecast: list[dict] = []
-        #: Produkte, die `anbrechen` bekommen hat (Gekocht, seit 2026-11-14).
         self.angebrochen: list[int] = []
         #: Verbrauchsraten je Produkt, wie sie der Sammelabruf liefert.
         self._raten_daten: dict[int, dict] = {}
@@ -76,6 +75,12 @@ class MockLagerAdapter(LagerAdapter):
 
     def get_expiring(self, days: int = 7) -> list[dict]:
         return self._expiring
+
+    def set_verplanen(self, entries: list[dict]) -> None:
+        self._verplanen = entries
+
+    def get_verplanen(self) -> list[dict]:
+        return getattr(self, "_verplanen", [])
 
     def search_products(self, q=None, category=None, limit: int = 500) -> list[dict]:
         return list(self._produkte)

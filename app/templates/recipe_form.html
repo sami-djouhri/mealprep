@@ -2,6 +2,10 @@
 {% block title %}{{ "Rezept bearbeiten" if edit_mode else "Neues Rezept" }}{% endblock %}
 {% block content %}
 <h1>{{ "Rezept bearbeiten" if edit_mode else "Neues Rezept" }}</h1>
+{% if import_zeilen is defined %}
+<p class="import-stand">Gelesen aus {{ import_form }}. Noch nichts gespeichert.
+  {% if import_offen %}<strong>{{ import_offen }} {{ "Zeile braucht" if import_offen == 1 else "Zeilen brauchen" }} dich</strong>: markiert unten, mit dem Originaltext.{% else %}Alle Zutaten zugeordnet, bitte kurz gegenlesen.{% endif %}</p>
+{% endif %}
 
 <div class="glass-card">
 <form method="post" action="{{ '/rezepte/' ~ recipe.id ~ '/bearbeiten' if edit_mode else '/rezepte' }}">
@@ -103,6 +107,7 @@
       <label>&nbsp;</label>
       <button type="button" class="btn-danger" onclick="this.closest('.ingredient-row').remove()" aria-label="Zutat entfernen">Entfernen</button>
     </div>
+    <p class="import-zeile" hidden></p>
   </div>
 </template>
 
@@ -112,9 +117,15 @@ function addIngredientRow(prefill) {
   var clone = tpl.content.cloneNode(true);
   if (prefill) {
     var sel = clone.querySelector('select[name="ing_id[]"]');
-    if (sel) sel.value = prefill.ingredient_id;
+    if (sel) sel.value = prefill.ingredient_id == null ? '' : prefill.ingredient_id;
     var amt = clone.querySelector('input[name="ing_amount[]"]');
-    if (amt) amt.value = prefill.amount;
+    if (amt) amt.value = prefill.amount == null ? '' : prefill.amount;
+    if (prefill.text) {
+      var zeile = clone.querySelector('.import-zeile');
+      zeile.hidden = false;
+      zeile.textContent = '„' + prefill.text + '“' + (prefill.hinweis ? ' – ' + prefill.hinweis : '');
+      if (prefill.hinweis) clone.querySelector('.ingredient-row').classList.add('import-offen');
+    }
     var unit = clone.querySelector('select[name="ing_unit[]"]');
     if (unit) unit.value = prefill.unit;
     if (prefill.optional_bool) {
@@ -127,7 +138,10 @@ function addIngredientRow(prefill) {
   document.getElementById('ingredients-container').appendChild(clone);
 }
 
-{% if recipe and recipe.ingredients %}
+{% if import_zeilen is defined %}
+{{ import_zeilen | tojson }}.forEach(function(ing) { addIngredientRow(ing); });
+{% if not import_zeilen %}addIngredientRow();{% endif %}
+{% elif recipe and recipe.ingredients %}
 var existing = [
   {% for ri in recipe.ingredients %}
   {ingredient_id: {{ ri.ingredient_id }}, amount: {{ ri.amount }}, unit: "{{ ri.unit }}", optional_bool: {{ "true" if ri.optional_bool else "false" }}}{{ "," if not loop.last }}

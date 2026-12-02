@@ -15,10 +15,12 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.services import vorliebe
+from app.kategorie import einrichten as kategorie_einrichten
 
 router = APIRouter(prefix="/api/vorliebe", tags=["vorliebe"])
 html_router = APIRouter(tags=["vorliebe-ui"])
 templates = Jinja2Templates(directory="app/templates")
+kategorie_einrichten(templates)
 
 
 class UrteilAn(BaseModel):

@@ -200,8 +200,6 @@ def test_planer_nimmt_bei_sonst_gleichen_rezepten_das_lieblingsgericht(db, mock_
     assert ergebnis.score_breakdown[str(b.id)].vorliebe > 0.5
 
 
-# ---------------------------------------------- kluegere Paare (2026-11-04)
-
 def test_varianz_sinkt_mit_jedem_urteil(db):
     a, b, c = _rezept(db, "A"), _rezept(db, "B"), _rezept(db, "C")
     vorliebe.urteilen(db, "rezept", "duell", a.id, b.id)
@@ -239,8 +237,6 @@ def test_fest_bleibt_erster_eintrag(db):
     p = vorliebe.paare(db, "rezept", anzahl=1, fest=ids[2], rng=random.Random(1))[0]
     assert ids[2] in (p["a"]["id"], p["b"]["id"])
 
-
-# ---------------------------------------------- drei aus sechs (2026-11-04)
 
 def test_wahl_runde_hat_sechs_verschiedene(db):
     for i in range(8):
@@ -280,8 +276,6 @@ def test_wahl_lehnt_ueberschneidung_und_doppelte_runde_ab(db):
     with pytest.raises(DomainError):
         vorliebe.urteilen(db, "rezept", "wahl", r[0], r[1])
 
-
-# ------------------------------------------------------------- Stapel (07.11.)
 
 def test_stapel_unbedingt_staerker_als_ja_eher_nicht_darunter(db):
     a, b, c = _rezept(db, "A"), _rezept(db, "B"), _rezept(db, "C")

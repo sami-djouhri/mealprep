@@ -30,22 +30,6 @@ class Base(DeclarativeBase):
 
 
 async def get_db(request: Request) -> Session:  # type: ignore[misc]
-    # ⚠️ MUSS async sein: der current_owner_sub.set() unten propagiert sonst NICHT
-    # zum Route-Handler. FastAPI führt sync-Generator-Dependencies (plain `def … yield`)
-    # im Threadpool aus → das ContextVar-set landet in einer Kontext-Kopie und
-    # verpufft; die LagerAdapter-Handler (alle sync `def`) sähen den Default →
-    # App-zu-App-Calls fielen headerlos auf lager's DEFAULT_OWNER_SUB (Multiuser-Bug).
-    # Empirisch verifiziert (fastapi 0.139/starlette 1.3): async-gen-dep propagiert
-    # zu sync UND async Handlern, sync-gen-dep zu keinem.
-    # SessionLocal()/db.close() sind I/O-frei (SQLite) → kein Event-Loop-Block; die
-    # eigentlichen Queries laufen weiter im sync-Handler-Threadpool.
-    # interne Notiz.
-    # Tenant an die Session binden. Drei Pfade (wie lager):
-    #  1. Nativer Client: `Authorization: Bearer <HS256-JWT>` (aud=mealprep-api) →
-    #     fail-closed verifiziert (jeder Fehler = 401, KEIN Default-Fallback).
-    #  2. Web via app-proxy: `X-Saganta-Sub`-Header (better-auth-sub), seit
-    #     2026-09-05 mit HMAC-Signatur pruefbar (app/tenant_auth.py, FCS-01).
-    #  3. Interne/headerlose Aufrufe → DEFAULT_OWNER_SUB (bisheriges Verhalten).
     authorization = request.headers.get("authorization", "")
     if authorization.startswith("Bearer "):
         owner_sub = sub_from_bearer(authorization)

@@ -69,7 +69,6 @@ class Op(BaseModel):
     intake_id: int | None = None
     supplement_id: int | None = None
     fehlend: list[str] | None = None
-    # kueche ab 2026-11-22: Bestand und die gezeigten (damit entschiedenen) Geraete.
     habe: list[str] | None = None
     gezeigt: list[str] | None = None
     ids: list[int] | None = None
@@ -89,7 +88,6 @@ class Op(BaseModel):
     # vorliebe mit urteil "wahl": drei aus sechs
     gewaehlt: list[int] | None = None
     uebrig: list[int] | None = None
-    # Profil (seit 2026-11-14): phase, koerperdaten, haushalt, probieren
     richtung: str | None = None
     koerper: dict | None = None
     haushalt_personen: int | None = None
@@ -148,12 +146,10 @@ class Ziele(BaseModel):
 class Profil(BaseModel):
     #: Katalog-Geraete, die nicht da sind (ohne Ersatz). Alte Apps lesen nur das.
     fehlende_geraete: list[str] = Field(default_factory=list)
-    #: Seit 2026-11-22: der Bestand, und welche Geraete neu sind (nie bestaetigt).
     vorhandene_geraete: list[str] = Field(default_factory=list)
     neue_geraete: list[str] = Field(default_factory=list)
     excluded_ingredient_ids: list[int] = Field(default_factory=list)
     haushalt_personen: int = 1
-    # Seit 2026-11-14 das ganze Profil wie auf der Webseite /profil.
     koerper: Koerper | None = None
     bmr: float = 0
     tdee: float = 0
@@ -292,7 +288,6 @@ def _kueche(db: Session, op: Op, _lager) -> None:
     from app.services import kueche
     p = ProfileService(db).get_or_create()
     if op.habe is not None:
-        # App ab 2026-11-22: Bestand plus die Geraete, ueber die entschieden ist.
         kueche.setzen(db, p, [g for g in op.habe if g], [g for g in (op.gezeigt or []) if g])
     else:
         kueche.setzen_aus_fehlliste(db, p, [g for g in (op.fehlend or []) if g])

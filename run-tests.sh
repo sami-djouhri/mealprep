@@ -1,19 +1,4 @@
 #!/usr/bin/env bash
-# Testlauf von mealprep.
-#
-# Gelaufen wird in einem Wegwerf-Container aus dem GEBAUTEN Image, nicht gegen
-# eine Host-Umgebung. Das ist Absicht und folgt der Lehre aus dem Saganta-Lauf
-# vom 30.08.2026: ein Test gegen den Quellbaum beweist, dass die Datei stimmt,
-# nicht dass der laufende Dienst sie hat.
-#
-# pytest und httpx gehoeren bewusst NICHT ins Produktionsimage. Sie werden fuer
-# den Lauf nach /tmp installiert, wie es der Kalender vormacht. Faellt die
-# Installation aus (kein Netz), bricht der Lauf ab, statt stillschweigend
-# weniger Tests zu sammeln.
-#
-# Erwartung: "179 passed" oder mehr (Stand 2026-11-03). Laeuft eine kleinere
-# Zahl durch, wurde ein Modul still uebersprungen. Das ist nicht als gruen zu
-# verbuchen.
 set -euo pipefail
 cd "$(dirname "$0")"
 

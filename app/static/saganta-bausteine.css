@@ -1,41 +1,3 @@
-/* ERZEUGT, NICHT VON HAND AENDERN.
- *
- * Quelle: saganta/packages/design-tokens/src/bausteine.css (Pruefsumme c454d5be8f72)
- * Werkzeug: saganta/scripts/nachtstudie-erzeugen.py --schreiben
- * Begruendungen stehen in der Quelle. Eine Aenderung hier meldet der Waechter.
- */
-/* Saganta-Bausteine: Masse und Bausteine der Hausdienste, eine Quelle.
- *
- * WARUM ES DIESE DATEI GIBT. Seit 2026-11-02 teilen die Hausdienste die
- * Farben (`nachtstudie.css`, erzeugt aus `theme.css`). Alles darueber hatte
- * jeder Dienst selbst: gemessen am 2026-11-14 trug lager 19, mealprep 25 und
- * einkaufsliste 5 verschiedene Schriftgroessen, davon allein zwoelf zwischen
- * .75 und .95rem, die das Auge nicht unterscheidet; dazu je eigene Knopfsorten
- * (mealprep elf), Radien und Leer-, Fehler- und Ladezustaende. Gleiche Farbe,
- * verschiedene Handschrift: jede App wirkte wie ein Nachbau der anderen.
- *
- * Entscheid 2026-11-14 ("Fundament + Apps"): Schriftskala, Raster,
- * Knopfarten und Zustaende kommen in EINE Quelle, die Dienste bekommen eine
- * erzeugte Kopie `saganta-bausteine.css` (saganta/scripts/nachtstudie-erzeugen.py,
- * bewacht vom design-waechter wie die Nachtstudie).
- *
- * Bewusst NICHT in theme.css: deren Pruefsumme steht im Kopf jeder
- * Nachtstudie- und Kopf-Kopie, eine Zeile dort machte zehn Kopien in acht
- * Repos veraltet. Diese Datei hat eigene Ziele und betrifft nur Dienste, die
- * sie einbinden.
- *
- * Die Namen der Knoepfe und Zustaende stammen aus dem Lager (`.btn`,
- * `.btn-primary`, `.empty-state`, `.load-error`), weil lager und mealprep sie
- * schon fuehrten: eine neue Namenswelt haette jede Vorlage umgeschrieben.
- *
- * Voraussetzung: `nachtstudie.css` ist vorher eingebunden (Farben, Schrift).
- * Einbinden als ERSTE Regel nach der Nachtstudie: dann gewinnt jede spaetere
- * Regel des Dienstes mit gleicher Spezifitaet, ein Dienst passt an, statt
- * gegen das Fundament zu kaempfen.
- * ⚠️ Die Klassen stehen bewusst NICHT in `:where()`. Spezifitaet null hiesse,
- * dass der uebliche Reset `* { padding: 0 }` weiter unten jedes Knopfpolster
- * loescht. In `:where()` stehen nur die Element-Grundregeln.
- */
 
 :root {
   /* ── Schrift: sechs Stufen. Wer eine siebte braucht, begruendet sie hier. */
@@ -82,8 +44,6 @@
 
 /* ── Grundregeln ──────────────────────────────────────────────────────── */
 
-/* Formularelemente erben die Schrift nicht von selbst. Ohne diese Zeile stand
-   im Rezeptformular von mealprep Monospace im Textfeld (gesehen 2026-11-14). */
 :where(button, input, select, textarea) { font: inherit; color: inherit; }
 
 :where(:focus-visible) {
@@ -147,9 +107,6 @@
 .btn:active:not(:disabled) { transform: scale(.98); }
 .btn:disabled, .btn[aria-disabled='true'] { opacity: .45; cursor: not-allowed; }
 
-/* Primaer: die eine Hauptaktion einer Ansicht, Amber als Flaeche, darueber
-   der Verlauf und ein leiser Schein (Warmes Schwarz, seit 2026-11-25). Nur
-   hier leuchtet es; leuchtet alles, leuchtet nichts. */
 .btn-primary {
   background: var(--saganta-akzent);
   background-image: var(--saganta-verlauf);
@@ -280,8 +237,6 @@
 }
 @keyframes saganta-drehen { to { transform: rotate(360deg); } }
 
-/* Meldung nach einer Aktion. Die Art steht im Namen, nie nur in der Farbe:
-   bis 2026-11-14 zeigte mealprep auch "Zahl ungueltig" gruen. */
 .meldung {
   display: flex;
   align-items: flex-start;

@@ -28,6 +28,12 @@
         <input type="checkbox" id="filter-feasible" checked onchange="renderSwapGrid()">
         Nur machbare
       </label>
+      <label>
+        <input type="checkbox" id="filter-saison" onchange="renderSwapGrid()">
+        Auch außer Saison
+      </label>
+      <input type="search" id="swap-suche" class="swap-suche" placeholder="Alle Gerichte durchsuchen …"
+             aria-label="Alle Gerichte durchsuchen" oninput="renderSwapGrid()">
     </div>
     <div id="swap-grid" class="swap-grid"></div>
   </div>

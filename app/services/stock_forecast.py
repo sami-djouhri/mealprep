@@ -83,7 +83,7 @@ def calculate_days_of_food(
     details = []
 
     for ing in linked:
-        available = lager.get_available(ing.lager_product_id, ing.default_unit)
+        available = lager.verfuegbar(ing.lager_product_id, ing.default_unit, ing.stueck_g)
         turnover = lager.get_turnover(ing.lager_product_id)
         avg_daily = turnover.get("avg_daily", 0)
 
@@ -111,8 +111,6 @@ def calculate_days_of_food(
             limiting = ing.name_canonical
 
     if min_days == float("inf"):
-        # Gemessen, aber keine einzige Zutat hat Verbrauchsdaten. Das ist eine
-        # Auskunft ueber die Datenlage, keine ueber den Vorrat.
         return DaysOfFoodResult(
             days=0,
             limiting_ingredient=None,

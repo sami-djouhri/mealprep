@@ -4,18 +4,6 @@ from pydantic_settings import BaseSettings
 class Settings(BaseSettings):
     DATABASE_URL: str = "sqlite:///./app.db"
 
-    # Multi-Tenant.
-    # Mandant fuer headerlose interne Aufrufer (life-ops, assets-api).
-    #
-    # Leer als Vorbelegung, seit 2026-09-05. Vorher stand hier die Kennung
-    # eines konkreten Menschen. Sie gehoert nicht in ein Repo, das
-    # veroeffentlicht werden soll, und ein Selbsthoster hat ohnehin eine andere.
-    # Wert kommt aus .env, eingetragen von
-    # saganta/scripts/owner-kennung-eintragen.sh.
-    #
-    # Leer heisst fail-closed: headerlose Aufrufe sehen dann nichts, statt
-    # stillschweigend die Daten irgendeines Kontos zu sehen. Beim Start wird
-    # einmal gewarnt (app/main.py), damit der Zustand nicht unbemerkt bleibt.
     DEFAULT_OWNER_SUB: str = ""
 
     # Native Apps: HS256-Backend-JWT (aud=mealprep-api) vom saganta-auth-service.
@@ -25,8 +13,6 @@ class Settings(BaseSettings):
 
     # Lager integration
     LAGER_BASE_URL: str = ""
-    # Die Einkaufsliste ist seit 2026-11-01 ein eigener Dienst; Navigation und
-    # die alte Adresse /shopping/current/view zeigen dorthin.
     EINKAUFSLISTE_URL: str = "https://einkaufsliste.home.arpa"
     LAGER_TIMEOUT_SEC: int = 5
 
@@ -49,8 +35,6 @@ class Settings(BaseSettings):
     KALENDER_FEED_TOKEN: str = ""
     KALENDER_TIMEOUT_SEC: int = 5
     PLAN_HORIZON_DAYS: int = 7
-    # Neu-Abstimmen (Owner 2026-11-08): ein Tausch muss im Schnitt so viel
-    # Gesamtwert bringen (Gewichte summieren zu 1), sonst bleibt der Plan stehen.
     ABSTIMM_MARGE: float = 0.1
     # Einmal taeglich selbst planen (app/services/tagestakt.py). Aus nur fuer
     # Probelaeufe; im Betrieb plant sonst niemand, wenn die App zu bleibt.

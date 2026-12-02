@@ -28,7 +28,6 @@ def test_nichts_im_vorrat_heisst_kein_vorschlag(db, mock_lager):
     db.add(reis)
     db.flush()
     _rezept(db, "Reispfanne", reis)
-    # Lager gemessen, Reis fehlt.
     result = MealDecisionEngine(db, lager=mock_lager).decide_best_for_slot(_slot(db), None)
     assert result is None
 

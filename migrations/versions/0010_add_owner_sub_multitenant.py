@@ -20,17 +20,6 @@ down_revision = "0009_ingredient_allergens"
 branch_labels = None
 depends_on = None
 
-# Owner aller Alt-Daten. Kommt aus der Umgebung (DEFAULT_OWNER_SUB), nicht mehr
-# aus dem Quelltext: die Kennung gehoert einem konkreten Menschen, und dieses
-# Repo soll veroeffentlicht werden koennen (2026-09-05).
-#
-# Leer ist unbedenklich. Der Wert dient als server_default beim Hinzufuegen der
-# NOT-NULL-Spalte, also der Bestandsuebernahme. Bei einer frischen Installation
-# gibt es keinen Bestand, und neue Zeilen stempelt ohnehin das ORM
-# (app/tenant.py, before_flush), nicht dieser Vorgabewert.
-#
-# ⚠️ Wer diese Migration auf einer BESTEHENDEN Datenbank zum ersten Mal faehrt,
-# sollte DEFAULT_OWNER_SUB setzen, sonst gehoeren die Alt-Daten niemandem.
 OWNER = os.environ.get("DEFAULT_OWNER_SUB", "")
 NAMING = {"uq": "uq_%(table_name)s_%(column_0_name)s"}
 
@@ -53,7 +42,6 @@ def upgrade() -> None:
             b.add_column(sa.Column("owner_sub", sa.String(128), nullable=True))
             b.create_index(f"ix_{tbl}_owner_sub", ["owner_sub"])
 
-    # shopping_rule: unbenannte UNIQUE(ingredient_id) -> (owner_sub, ingredient_id)
     with op.batch_alter_table("shopping_rule", naming_convention=NAMING) as b:
         b.add_column(sa.Column("owner_sub", sa.String(128), nullable=False, server_default=OWNER))
         b.drop_constraint("uq_shopping_rule_ingredient_id", type_="unique")

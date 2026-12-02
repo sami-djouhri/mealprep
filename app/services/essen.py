@@ -41,9 +41,6 @@ def slot_essen(db: Session, slot: MealSlot, lager: LagerAdapter | None = None) -
 
     lager = lager or LagerAdapter()
     try:
-        # Keine Mengen mehr (Owner 2026-11-14): was zum Kochen geoeffnet
-        # wurde, gilt im Lager als angebrochen und zaehlt nicht mehr fuer den
-        # Mindestbestand. Weg ist es erst, wenn es als aufgebraucht ausgebucht wird.
         produkte = []
         for ri in db.execute(
             select(RecipeIngredient).where(RecipeIngredient.recipe_id == recipe.id)

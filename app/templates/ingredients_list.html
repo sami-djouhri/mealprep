@@ -40,7 +40,7 @@
       {% for p in fehlende_produkte %}
       <tr data-produkt-zeile="{{ p.lager_product_id }}">
         <td>{{ p.lager_product_name }}</td>
-        <td>{{ p.kategorie or "-" }}</td>
+        <td>{% if p.kategorie %}<span class="kat-pille" style="{{ kategorie_stil(p.kategorie) }}">{{ p.kategorie }}</span>{% else %}-{% endif %}</td>
         <td>
           {% if p.bestand is none %}
             <span style="color:var(--fg-muted);font-size:0.8rem">nicht gemessen</span>
@@ -89,7 +89,7 @@
       {% for ing in ingredients %}
       <tr>
         <td>{{ ing.name_canonical }}</td>
-        <td>{{ ing.category or "-" }}</td>
+        <td>{% if ing.category %}<span class="kat-pille" style="{{ kategorie_stil(ing.category) }}">{{ ing.category }}</span>{% else %}-{% endif %}</td>
       </tr>
       {% endfor %}
     </tbody>

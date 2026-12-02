@@ -32,6 +32,20 @@ class LagerUnavailable(Exception):
     """Raised when the Lager service cannot be reached."""
 
 
+def einheiten_passen(zutat_einheit: str, lager_einheit: str | None,
+                     stueck_g: float | None = None) -> bool:
+    """Laesst sich der Lager-Bestand in der Einheit der Zutat lesen?
+
+    Gleiche Einheit, oder Zutat in Stueck mit Stueckgewicht gegen ein
+    Produkt in Gramm (umgerechnet in ``LagerAdapter.verfuegbar``).
+    """
+    if not lager_einheit:
+        return False
+    if zutat_einheit == lager_einheit:
+        return True
+    return zutat_einheit == "piece" and lager_einheit == "g" and bool(stueck_g)
+
+
 class LagerAdapter:
     def __init__(
         self,
@@ -55,10 +69,6 @@ class LagerAdapter:
         return bool(self.base_url)
 
     def _client(self) -> httpx.Client:
-        # Multiuser: den Request-owner_sub als X-Saganta-Sub an lager propagieren,
-        # damit Bestand/Verbrauch im Tenant des jeweiligen Nutzers landen (statt
-        # headerlos auf lager's DEFAULT_OWNER_SUB zu fallen). Explizit übergebener
-        # owner_sub hat Vorrang vor dem Request-Kontext.
         headers = {"Accept": "application/json"}
         sub = self._owner_sub or current_owner_sub.get()
         if sub:
@@ -179,6 +189,19 @@ class LagerAdapter:
             log.warning("Lager nicht erreichbar (get_available %d): %s", product_id, exc)
             return 0.0
 
+    def verfuegbar(self, product_id: int, unit: str, stueck_g: float | None = None) -> float:
+        """Bestand in der Einheit der Zutat, Gramm auf Stueck umgerechnet.
+
+        lager rechnet nichts um. Fuehrt eine Zutat Stueck und das Produkt
+        Gramm, zaehlt der Gramm-Bestand mit, sobald die Zutat ein
+        Stueckgewicht hat (Feld ``stueck_g`` im Vault). Ohne Stueckgewicht
+        bleibt es bei ``get_available``: geraten waere ein falscher Bestand.
+        """
+        menge = self.get_available(product_id, unit)
+        if unit == "piece" and stueck_g:
+            menge += self.get_available(product_id, "g") / stueck_g
+        return menge
+
     def get_expiring(self, days: int = 7) -> list[dict]:
         if not self.available:
             return []
@@ -189,6 +212,27 @@ class LagerAdapter:
                 return resp.json()
         except (httpx.HTTPError, Exception) as exc:
             log.warning("Lager nicht erreichbar (get_expiring): %s", exc)
+            return []
+
+    def get_verplanen(self) -> list[dict]:
+        """Packungen aus dem Mindestbestand, die jetzt eingeplant werden sollen.
+
+        Lager ``/api/vorrat/verplanen`` (seit 2026-11-27): Essentials werden ab
+        dem letzten Viertel ihrer Haltbarkeit faellig (14 bis 60 Tage vor dem
+        MHD). ``get_expiring`` sieht nur die naechsten Tage und haette Reis erst
+        in seiner letzten Woche gefunden. Ein Lager ohne den Weg (404) gibt
+        eine leere Liste, wie ein stummes.
+        """
+        if not self.available:
+            return []
+        try:
+            with self._client() as c:
+                resp = c.get("/api/vorrat/verplanen")
+                resp.raise_for_status()
+                daten = resp.json()
+            return daten if isinstance(daten, list) else []
+        except (httpx.HTTPError, Exception) as exc:
+            log.warning("Lager nicht erreichbar (get_verplanen): %s", exc)
             return []
 
     def get_critical(self) -> list[dict]:

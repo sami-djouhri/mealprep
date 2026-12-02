@@ -97,8 +97,6 @@ def metriken(jetzt: float | None = None, adapter_fabrik: Callable[[], LagerAdapt
         zeilen.append(f"# TYPE {name} gauge")
         zeilen.append(f"{name} {wert}")
 
-    # Roh an der Engine, nicht ueber das ORM: Zutaten gehoeren allen, und das
-    # Mandanten-Scoping der Session soll diese Zahl nicht beruehren.
     with engine.connect() as v:
         zutaten = v.execute(text("SELECT COUNT(*) FROM ingredient")).scalar() or 0
         ohne_lager = v.execute(text(

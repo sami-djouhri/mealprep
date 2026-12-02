@@ -153,12 +153,17 @@
         <span class="week-shopping-tobuy">
           Noch kaufen: {{ item.to_buy }} {{ item.unit }}
         </span>
-        {% elif item.in_stock > 0 %}
+        {% elif item.in_stock > 0 and not item.ausser_saison %}
         <span class="week-shopping-sufficient">Ausreichend vorhanden</span>
+        {% endif %}
+        {% if item.ausser_saison %}
+        <span class="week-shopping-tobuy">
+          Außer Saison, wird nicht eingekauft: fehlen {{ item.ausser_saison }} {{ item.unit }}
+        </span>
         {% endif %}
       </div>
       {% if item.category %}
-      <div style="font-size:0.75rem;color:var(--fg-muted);margin-top:0.2rem">{{ item.category }}</div>
+      <div style="margin-top:0.2rem"><span class="kat-pille" style="{{ kategorie_stil(item.category) }}">{{ item.category }}</span></div>
       {% endif %}
     </div>
     {% endfor %}

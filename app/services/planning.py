@@ -544,7 +544,7 @@ class PlanningService:
                 slot.feasibility_status = "unknown"
                 slot.missing_ingredients_json = None
                 continue
-            missing = self.engine._get_missing_ingredients(recipe, haushalt.faktor(slot))
+            missing = self.engine._get_missing_ingredients(recipe, haushalt.faktor(slot), slot.date)
             if not missing:
                 slot.feasibility_status = "feasible"
                 slot.missing_ingredients = []
@@ -594,7 +594,7 @@ class PlanningService:
                     slot.feasibility_status = "unknown"
                     slot.missing_ingredients_json = None
                     continue
-                missing = fresh_engine._get_missing_ingredients(recipe, haushalt.faktor(slot))
+                missing = fresh_engine._get_missing_ingredients(recipe, haushalt.faktor(slot), slot.date)
                 if not missing:
                     slot.feasibility_status = "feasible"
                     slot.missing_ingredients = []

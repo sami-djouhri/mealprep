@@ -1,68 +1,5 @@
-/* MealPrep in der Nachtstudie.
- * ============================================================================
- *
- * SEIT 2026-11-02 (Entscheid "Apps vereinheitlichen", Plan Stufe 1.3):
- * MealPrep traegt die Nachtstudie wie die ganze Saganta-Familie. Grund,
- * Flaechen, Schrift und Messing kommen aus `nachtstudie.css` (erzeugt von
- * saganta/scripts/nachtstudie-erzeugen.py, nie von Hand aendern); die
- * Variablen unten zeigen nur noch darauf. Der Kopf kommt aus
- * `saganta-kopf.js`. Nur dunkel, kein `prefers-color-scheme` mehr, Inter
- * statt Outfit.
- * GEBLIEBEN sind die Farben, die etwas BEDEUTEN: je Mahlzeitart, je
- * Tagestyp, je Naehrstofflage. Das alte Indigo ("Milchglas") lebt nur noch
- * im Strichband des Kopfs weiter (Signatur im App-Katalog).
- *
- * Was bis dahin galt, steht unten als Geschichte:
- *
- * WAS GEBLIEBEN IST
- * Das Bild dieses Dienstes war schon durchgearbeitet und bleibt es: tiefes
- * Indigo, weiche Glasflaechen, und Farben, die etwas BEDEUTEN statt zu
- * schmuecken - je Mahlzeitart eine, je Tagestyp eine, je Naehrstofflage eine.
- * Das ist genau die Linie, die im Haus gilt, und daran wurde nichts geaendert.
- *
- * WAS SICH GEAENDERT HAT (2026-09-27)
- *
- * 1. GERECHNETE KONTRASTE STATT GESCHAETZTER. Zwei Werte des Bestands lagen
- *    unter der Schwelle, und beide trafen viel Text:
- *      --fg-subtle  #7a7594  3.81:1   (4.5 noetig)
- *      --accent     #7c5cfc  3.80:1   als Schriftfarbe, 33 Stellen
- *    Dazu stand weisse Schrift auf der Akzentflaeche bei 4.38:1.
- *    Daraus folgt die Trennung: --accent ist jetzt die FLAECHE (dunkler, damit
- *    Weiss darauf traegt), --accent-text die SCHRIFT (heller, damit sie auf
- *    dem Glas traegt). Ein Ton kann nicht beides zugleich sein.
- *
- * 2. ZWEI TAGESZEITEN. Der Dienst folgt jetzt `prefers-color-scheme`.
- *    Moeglich wurde das erst durch die beiden Kanalvariablen --glas und
- *    --tiefe: die 70 Glasflaechen und 14 Schatten standen als feste
- *    rgba(255,255,255,X) bzw. rgba(0,0,0,X) im Blatt verstreut und haetten
- *    einzeln nachgezogen werden muessen. Jetzt haengen alle an einem Wert je
- *    Modus. Der helle Modus ist keine Invertierung: das Glas wird nicht
- *    schwarz, es wird zu einem dunklen Schleier auf Papier, und die
- *    Mahlzeitfarben sind abgedunkelt statt gespiegelt.
- *
- * 3. EIGENE SCHRIFT. Statt des System-Stapels jetzt Outfit, lokal als WOFF2
- *    (45 KB, werkzeug/schriften-holen.py). Geometrisch wie die runden Formen,
- *    und mit aufrechten, gleich breiten Ziffern - darauf kommt es hier an, weil
- *    kcal, Gramm und Prozente den ganzen Tag verglichen werden. Kein Abruf bei
- *    Google zur Laufzeit: das waere die IP jedes Aufrufers an einen Dritten
- *    (LG Muenchen I, 20.01.2022, 3 O 17493/20) und das Ende der
- *    Offline-Faehigkeit.
- *
- * FALLE: `--glas` und `--tiefe` sind KANAELE, keine Farben. Sie stehen ohne
- * Klammern da ("255, 255, 255") und gehoeren in ein rgba(var(--glas), 0.07).
- * Wer sie wie eine Farbe benutzt (`background: var(--glas)`), bekommt keinen
- * Fehler, sondern gar nichts: der Wert ist als Farbe ungueltig und die
- * Eigenschaft faellt still auf ihren Anfangswert.
- *
- * Gegenproben:
- *   python3 interne Notiz --paare <paare.tsv>
- *   python3 interne Notiz app/static/styles.css
- *   python3 interne Notiz app/static app/templates
- */
 
 @import url('nachtstudie.css');
-/* Schriftskala, Raster, Knoepfe, Zustaende (seit 2026-11-14): erzeugt aus
-   saganta/packages/design-tokens/src/bausteine.css, nie von Hand aendern. */
 @import url('saganta-bausteine.css');
 @import url('schriften.css');
 
@@ -91,15 +28,10 @@
   --glas: 243, 237, 226;  /* --saganta-text als Kanal, warm statt Weiss */
   --tiefe: 0, 0, 0;
 
-  /* Flache Saganta-Flaechen statt Glas (seit 2026-11-14), wie lager und
-     einkaufsliste: Flaeche surface-2 mit Haarlinie, kein Weichzeichner. */
   --glass-bg: var(--saganta-surface-2);
   --glass-border: var(--saganta-border);
   --glass-hover: var(--saganta-surface-hover);
 
-  /* Zustand in den Saganta-Toenen (seit 2026-11-14). Vorher Tailwind-Gruen,
-     -Gelb und -Rot: neben dem Messing wirkten die mintgruenen Flaechen bei
-     "Bestaetigen" und "Gegessen" wie eine andere App. */
   --green: var(--saganta-erfolg);
   --yellow: var(--saganta-warnung);
   --red: var(--saganta-fehler);
@@ -431,13 +363,6 @@ main {
   animation: spinner 0.7s linear infinite;
   box-shadow: none;
 }
-
-/* ================================================================
-   MELDUNG NACH EINER AKTION
-   Aussehen aus `.meldung` der Bausteine; die Art steht in der Vorlage
-   (`meldung-erfolg` / `meldung-fehler`). Bis 2026-11-14 war jede Meldung
-   gruen, auch "Zahl ungueltig".
-   ================================================================ */
 
 .flash {
   margin-bottom: var(--saganta-abstand-5);
@@ -861,6 +786,12 @@ form input[type="checkbox"]:hover {
 .ingredient-row .field-opt { flex: 0; min-width: 60px; align-items: center; }
 .ingredient-row .field .opt-ziel { margin: 0; min-height: var(--ziel); min-width: var(--ziel); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
 
+/* Import (/rezepte/import): Originalzeile unter der Zutat, Offenes markiert */
+.ingredient-row .import-zeile { flex-basis: 100%; margin: 0; font-size: var(--saganta-text-klein); opacity: 0.8; }
+.ingredient-row.import-offen { border-left: 3px solid rgba(var(--akzent-k), 0.9); padding-left: 0.5rem; }
+.ingredient-row.import-offen .import-zeile { opacity: 1; }
+.import-stand { margin-bottom: 1rem; }
+
 /* ================================================================
    PROGRESS BARS (Nutrition tracking)
    ================================================================ */
@@ -1021,9 +952,6 @@ form input[type="checkbox"]:hover {
 .meal-card:nth-child(3) { animation-delay: 0.16s; }
 .meal-card:nth-child(4) { animation-delay: 0.24s; }
 
-/* Umbruch erlaubt: Personenwahl, Plakette und Status standen in einer
-   Zeile ohne Umbruch und schoben die Karte bei 390 px rechts aus dem Bild
-   (gesehen 2026-11-14). */
 .meal-header {
   display: flex;
   flex-wrap: wrap;
@@ -1828,8 +1756,6 @@ form input[type="checkbox"]:hover {
   justify-content: center;
   font-size: var(--saganta-text-klein);
   font-weight: 600;
-  /* Dunkle Schrift auf vollen Flaechen: die Saganta-Zustandstoene sind hell,
-     Weiss darauf lag bei 3:1 (Sichtprobe 2026-11-14). */
   color: var(--saganta-surface);
   min-width: 30px;
   transition: width 0.3s ease;
@@ -2196,6 +2122,21 @@ form input[type="checkbox"]:hover {
 .modal-filter {
   margin-bottom: 1rem;
   font-size: var(--saganta-text-mittel);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+
+.swap-suche {
+  flex: 1 1 100%;
+}
+
+.swap-saison {
+  font-size: var(--saganta-text-klein);
+  color: var(--yellow);
+  font-weight: 500;
+  margin-bottom: 0.3rem;
 }
 
 .modal-filter label {
@@ -3071,8 +3012,6 @@ pre { font-size: var(--saganta-text-fein); overflow-x: auto; color: var(--fg-mut
 
   h1 { font-size: 1.35rem; }
 
-  /* Der Saganta-Kopf traegt unten nur sein Strichband; ohne Luft stiess die
-     Ueberschrift daran (Probe 390 px, 2026-11-04). */
   main { padding-top: 1rem; }
 
   .glass-card {
@@ -3112,9 +3051,6 @@ pre { font-size: var(--saganta-text-fein); overflow-x: auto; color: var(--fg-mut
     padding: 0.35rem 0.2rem;
   }
 
-  /* 12 px Mindestschrift auch hier (Probe 2026-11-08: 8,8 px). Ohne
-     Versalien und Sperrung passen die Tagestypen in die Spalte; Feiertag
-     bricht an seinem weichen Trennstrich. */
   .week-day-name { font-size: var(--saganta-text-klein); }
   .week-day-date { font-size: var(--saganta-text-klein); }
   .week-daytype {
@@ -3344,20 +3280,6 @@ pre { font-size: var(--saganta-text-fein); overflow-x: auto; color: var(--fg-mut
 .personen-knopf:hover { color: var(--fg); border-color: var(--accent); }
 
 
-/* ================================================================
-   BILDER, REZEPTKACHELN, REZEPTSEITE, DUELL (2026-11-04)
-   ================================================================
- * Auftrag "verbessere design von mealprep" + "Rezepte brauchen Bilder".
- * Jedes Rezept hat jetzt ein Bild (eigenes Foto, Vault-Bild oder Sinnbild,
- * app/services/bilder.py), die Adresse liefert immer eins. Damit entfaellt
- * das gezeichnete Canvas-Muster, das jede Karte bisher 160 px hoch fuellte,
- * ohne etwas ueber das Gericht zu sagen.
- *
- * Zahlen stehen in gleich breiten Ziffern (tabular-nums), weil man kcal und
- * Protein zwischen Kacheln vergleicht. Bilder immer 4:3, damit das Raster
- * ruhig bleibt, egal was Kochwiki oder das Handy liefert.
- */
-
 main.breit { max-width: 1120px; }
 
 .rezept-raster {
@@ -3566,9 +3488,6 @@ main.breit { max-width: 1120px; }
 .wahl-fertig { margin-top: 0.9rem; min-width: 12rem; }
 .wahl-fertig:disabled { opacity: 0.55; cursor: default; }
 
-/* Wischen (seit 2026-11-07, wie medien): die Karte folgt dem Finger, ab der
-   Schwelle sagt der Rahmen, was beim Loslassen passiert; das Wort steht danach
-   in der Meldung. pinch-zoom, damit der Zug nicht die Seite rollt. */
 .duell-karte, .stapel-karte { touch-action: pinch-zoom; }
 .duell-karte[data-wisch="kenne"], .stapel-karte[data-wisch="eher_nicht"] { border-style: dashed; border-color: var(--saganta-muted); }
 .duell-karte[data-wisch="will"], .stapel-karte[data-wisch="nie"] { border-color: var(--saganta-warnung); }
@@ -3587,8 +3506,6 @@ main.breit { max-width: 1120px; }
 @media (pointer: coarse) { .duell-hilfe { display: none; } }
 
 .duell-leiste { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; margin-top: 1rem; }
-/* `hidden` ausdrücklich: die Knopfklasse setzt `display` und schlug das Attribut,
-   „Gleich gut“ stand in „Drei aus sechs“ und im Stapel (Probe 2026-11-07). */
 .duell-leiste [hidden] { display: none; }
 .duell-zaehler { margin-left: auto; color: var(--saganta-text-dim); font-size: var(--saganta-text-fein); font-variant-numeric: tabular-nums; }
 .duell-meldung { min-height: 1.4em; color: var(--saganta-muted); font-size: var(--saganta-text-mittel); margin-top: 0.5rem; }
@@ -3615,19 +3532,6 @@ main.breit { max-width: 1120px; }
   .duell-zaehler { margin-left: 0; width: 100%; }
   .stapel-antworten { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-
-/* ================================================================
-   HANDY UND TASTATUR (2026-11-08)
-   ================================================================
- * Auftrag "Design, UI und UX der Hausdienste": Handy-Bedienung,
- * Lesbarkeit, Barrierefreiheit. Gemessen mit der Sichtprobe
- * (saganta/scripts/hausdienste-sichtprobe, erfundene Daten): 30 Tippflaechen
- * unter 44 px allein auf dem Dashboard, Wochentage, Tauschkarten und
- * Supplements nur mit der Maus erreichbar.
- *
- * Die 44 px gelten nur fuer den Finger (`pointer: coarse`): am Schreibtisch
- * bleibt die Dichte, wie sie war.
- */
 
 /* Ein sichtbarer Fokus fuer alles, was die Tastatur erreicht. */
 a:focus-visible,
@@ -3688,14 +3592,6 @@ select:focus-visible,
   .meal-name::before { content: ""; position: absolute; left: 0; right: 0; top: -12px; height: var(--ziel); }
 }
 
-/* ================================================================
-   MELDELEISTE (2026-11-08, statt alert())
-   ================================================================
- * Unten in der Seite, ueber der Handy-Leiste und ueber offenen Fenstern.
- * Fehler in --saganta-fehler und bleibend, alles andere geht von selbst
- * (melden() in app.js). Die Leiste selbst laesst Tipps durch, nur die
- * Meldungen fangen sie.
- */
 .meldeleiste {
   position: fixed; z-index: 10000; left: 0; right: 0;
   bottom: calc(1rem + env(safe-area-inset-bottom));
@@ -3724,10 +3620,6 @@ select:focus-visible,
 @media (max-width: 768px) {
   .meldeleiste { bottom: calc(var(--nav-height) + 0.75rem + env(safe-area-inset-bottom)); }
 }
-
-/* ================================================================
-   FUNDAMENT 2026-11-14: Feinschliff nach der Sichtprobe
-   ================================================================ */
 
 /* Kennzahlen der Rezeptseite: fuenf feste Spalten statt auto-fit. Vorher war
    "KOHLENH." in Versalien abgeschnitten und bei 390 px stand "Fett" allein in
@@ -3828,8 +3720,6 @@ select:focus-visible,
 .kueche-hinweis a { color: var(--saganta-warnung); font-weight: var(--saganta-gewicht-mittel); }
 .rezept-geraete .geraet-ersatz { color: var(--fg-muted); font-size: var(--saganta-text-fein); }
 
-/* Warmes Schwarz (seit 2026-11-25, wie alle Saganta-Apps): Nebel hinter dem
-   Inhalt und Seitentitel in Mono mit Verlauf. Werte aus nachtstudie.css. */
 body {
   background-image: var(--saganta-nebel);
   background-attachment: fixed;
@@ -3841,4 +3731,21 @@ h1 {
   background-clip: text;
   color: transparent;
   filter: drop-shadow(0 0 10px rgb(255 160 0 / 0.35));
+}
+
+.kat-pille {
+  display: inline-block;
+  padding: 0.05rem 0.55rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.swap-saison-hinweis {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: var(--saganta-text-klein);
+  color: var(--fg-muted);
 }

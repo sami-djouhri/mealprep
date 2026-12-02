@@ -252,10 +252,6 @@ def _rezept_karte(r: Recipe) -> dict:
             "tags": list(r.tags or [])[:4], "bild_url": bilder.adresse(r)}
 
 
-# Duell-Gruppen (Entscheid 2026-11-06): verglichen wird nur innerhalb
-# einer Gruppe („welches Obst lieber"). Die Kategorie der Zutat mischt dafuer zu
-# viel (Protein = Fleisch und Fisch, Konserve = Bohnen und Tomaten), deshalb
-# entscheidet bei diesen beiden der Name. Reihenfolge = Anzeige.
 DUELL_GRUPPEN = ("Obst", "Gemüse", "Hülsenfrüchte", "Getreide", "Fleisch", "Fisch",
                  "Milch", "Nüsse", "Gewürze", "Sonstiges")
 _FISCH = ("lachs", "thunfisch", "fisch", "forelle", "makrele", "garnele", "hering", "kabeljau", "sardine")
@@ -340,7 +336,6 @@ def paare(db: Session, ziel: str, anzahl: int = 1, fest: int | None = None,
         else:
             alle = [(frei[i], frei[j]) for i in range(len(frei)) for j in range(i + 1, len(frei))]
         if ziel == "zutat":
-            # Nur innerhalb einer Duell-Gruppe (Owner 2026-11-06).
             alle = [(a, b) for a, b in alle if karten[a]["gruppe"] == karten[b]["gruppe"]]
             if not alle:
                 break

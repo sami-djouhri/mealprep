@@ -169,14 +169,6 @@ def test_unbekannte_zutat_bricht_die_uebernahme_nicht(db):
     assert db.get(Ingredient, z.id).lager_product_id == 20
 
 
-# --- Existenzpruefung beim Verknuepfen ---
-#
-# Angelegt am 2026-09-13. Eine Verknuepfung auf eine Produktnummer, die es
-# drueben nicht gibt, scheitert nirgends: `get_available` liefert dafuer 0,
-# und 0 liest sich als "nichts da". Man kauft dann dauerhaft etwas nach, das
-# im Vorrat liegt. Genau diese Sorte stiller Fehler hat die Kette monatelang
-# getragen, ohne dass ein Dienst rot wurde.
-
 
 class LagerOhneAntwort(LagerAdapter):
     """Angebunden, aber liefert keine Produkte (Ausfall, 429, leerer Katalog)."""

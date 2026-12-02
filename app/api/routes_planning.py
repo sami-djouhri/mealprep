@@ -17,11 +17,13 @@ from app.services import lager_dringend
 from app.services.lager_adapter import LagerAdapter
 from app.services.planning import PlanningService
 from app.services.shopping import ShoppingService
+from app.kategorie import einrichten as kategorie_einrichten
 
 log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/plan", tags=["planning"])
 templates = Jinja2Templates(directory="app/templates")
+kategorie_einrichten(templates)
 
 
 # ----- Slot CRUD -----
@@ -247,7 +249,6 @@ def commit_slot(slot_id: int, portions: int = Query(1, ge=1, le=20), db: Session
             {"unmapped_ingredients": unmapped},
         )
 
-    # Keine Mengen mehr: im Lager anbrechen (Owner 2026-11-14, wie essen.py)
     events = lager.anbrechen(produkte) if produkte else []
 
     # Create intake record

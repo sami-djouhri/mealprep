@@ -108,6 +108,8 @@ class RecipeOut(BaseModel):
     instructions: str | None = None
     # Aus dem Rezept-Vault: dort gepflegt, hier nicht bearbeitbar.
     aus_vault: bool = False
+    # Kennung der Vault-Notiz; Links von aussen (Wissen) nennen das Rezept darueber.
+    kennung: str | None = None
     techniken: list[str] = Field(default_factory=list)
     geraete: list[str] = Field(default_factory=list)
     # Weitere Namen desselben Gerichts (Vault-Feld aliases).
@@ -317,7 +319,6 @@ class LagerProduktOhneZutat(BaseModel):
     lager_product_name: str
     lager_unit: str | None = None
     kategorie: str | None = None
-    #: None heisst **nicht gemessen**, 0.0 heisst gemessen und leer.
     bestand: float | None = None
 
 
@@ -327,9 +328,6 @@ class LagerAbgleichAntwort(BaseModel):
     #: False heisst: Lager nicht erreichbar oder nicht eingerichtet. Dann ist
     #: eine leere Vorschlagsliste keine Aussage ueber die Zutaten.
     lager_erreichbar: bool = True
-    #: Produkte im Lager, zu denen hier keine Zutat existiert. Fehlte bis zum
-    #: 2026-10-24 ganz, weshalb 6 von 20 Produkten mit Bestand unsichtbar
-    #: waren.
     lager_ohne_zutat: list[LagerProduktOhneZutat] = Field(default_factory=list)
     #: Von denen tragen so viele echten Bestand. Die Zahl steht hier, weil sie
     #: die eigentliche Dringlichkeit ist: ein Produkt ohne Bestand kostet nur
@@ -432,6 +430,9 @@ class MissingIngredient(BaseModel):
     needed: float
     available: float
     unit: str
+    # Am Tag des Gerichts ausser Saison: kommt nicht auf die Einkaufsliste
+    # (app/services/saison.py).
+    ausser_saison: bool = False
 
 
 class SlotRecipeInfo(BaseModel):
@@ -538,9 +539,6 @@ class DashboardState(BaseModel):
     intake_totals: NutritionInfo = Field(default_factory=NutritionInfo)
     planned_totals: NutritionInfo = Field(default_factory=NutritionInfo)
     days_of_food: float = 0.0
-    # Ohne diese beiden Felder ist `days_of_food: 0.0` nicht lesbar: es
-    # heisst dann "Vorrat leer" und "nicht gemessen" zugleich. Siehe
-    # DaysOfFoodResult.
     days_of_food_belastbar: bool = False
     days_of_food_grund: str | None = None
     planned_dates: list[date] = Field(default_factory=list)
@@ -572,6 +570,9 @@ class SwapCandidateRecipe(BaseModel):
     score: ScoreBreakdown = Field(default_factory=ScoreBreakdown)
     feasible: bool = True
     missing_ingredients: list[MissingIngredient] = Field(default_factory=list)
+    # Fehlende Zutaten, die am Tag des Slots ausser Saison sind: die Auswahl
+    # blendet das Gericht zunaechst aus und warnt beim Planen.
+    ausser_saison: list[str] = Field(default_factory=list)
 
 
 class SwapCandidatesResponse(BaseModel):

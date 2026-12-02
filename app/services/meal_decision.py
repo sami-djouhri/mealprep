@@ -6,7 +6,7 @@ Uses LagerAdapter for ingredient availability and expiry checks.
 from __future__ import annotations
 
 import logging
-from datetime import timedelta
+from datetime import date, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
@@ -14,26 +14,11 @@ from sqlalchemy.orm import Session, joinedload
 from app.config import settings
 from app.models import GoalPhase, MealSlot, Recipe, RecipeHidden, RecipeIngredient, UserProfile
 from app.schemas import DayNutritionContext, DecisionResult, GoalMatchInfo, ScoreBreakdown
-from app.services import haushalt, vorliebe
+from app.services import haushalt, saison, vorliebe
 from app.services.lager_adapter import LagerAdapter
 
 log = logging.getLogger(__name__)
 
-
-# ---------------------------------------------------------------------------
-# Passt das Gericht zur Mahlzeit?
-# ---------------------------------------------------------------------------
-# Bis 2026-11-05 stand hier `slot_c = 1.0  # MVP`: der Planer kannte die
-# Mahlzeitart nicht. Gemessen am Plan der naechsten Tage: 4 von 7 Fruehstuecken
-# waren Hauptgerichte, 14 von 17 Mittag- und Abendessen reine
-# Fruehstuecksgerichte. Massstab sind die Tags aus dem Rezept-Vault.
-#
-# * Fruehstueck: nur Rezepte mit Tag "fruehstueck".
-# * Mittag, Abend, Mitnahme: Rezepte mit "mittagessen" oder "abendessen",
-#   dazu Rezepte ganz ohne Mahlzeit-Tag (eigene Rezepte tragen oft keinen).
-# * Snack filtert die Planung selbst ueber den Tag "snack".
-# Bleibt nach dem Filter nichts uebrig, gilt wieder alles: ein Plan mit
-# unpassendem Gericht ist besser als eine leere Mahlzeit.
 
 MAHLZEIT_TAGS = {"fruehstueck", "mittagessen", "abendessen", "snack"}
 
@@ -90,10 +75,6 @@ class MealDecisionEngine:
         self._vorliebe: dict[int, float] | None = None
         # Probierliste („kenn ich nicht"), einmal je Engine.
         self._probier: set[int] | None = None
-        # Einen Allergen-Filter gibt es bewusst nicht mehr (Entscheid
-        # 2026-10-24: keine Allergien im Haushalt). Er stuetzte sich auf
-        # Allergen-Marken an 0 von 52 Zutaten, sah also nach Schutz aus und
-        # schuetzte vor nichts. Was wirkt, ist die Ausschlussliste oben.
 
     def decide_best_for_slot(
         self,
@@ -133,18 +114,10 @@ class MealDecisionEngine:
             if self._has_required_ingredients(r, faktor):
                 feasible.append(r)
         if not feasible:
-            # Entscheid 2026-11-06: der Planer schlaegt nur vor, was
-            # der Vorrat hergibt; was darueber hinaus gekocht werden soll, plant
-            # man selbst, und das Fehlende landet auf der Einkaufsliste. Der
-            # fruehere Rueckfall („dann alles bewerten") bleibt nur fuer ein
-            # Lager, das nicht gemessen werden konnte: dort waere „nichts
-            # passt" eine Behauptung ohne Messung.
             if self.lager.schnappschuss_laden():
                 return None
             feasible = candidates
 
-        # Probierliste: so lange die Woche noch Platz hat, bekommt ein
-        # unbekanntes Gericht einen Vorsprung (Owner 2026-11-06, Regler im Profil).
         probier = self._probierliste()
         probier_offen = bool(probier) and self._probier_rest(slot, probier) > 0
 
@@ -255,7 +228,7 @@ class MealDecisionEngine:
         results = []
         for r in recipes:
             feasible = self._has_required_ingredients(r, faktor)
-            missing = self._get_missing_ingredients(r, faktor) if not feasible else []
+            missing = self._get_missing_ingredients(r, faktor, slot.date) if not feasible else []
 
             macro = self._macro_gap_score(r, day_context)
             expiry = self._expiry_utilization_score(r)
@@ -333,8 +306,14 @@ class MealDecisionEngine:
             feasible=feasible,
         )
 
-    def _get_missing_ingredients(self, recipe: Recipe, faktor: int = 1) -> list[dict]:
-        """Return list of missing ingredients with needed/available amounts."""
+    def _get_missing_ingredients(self, recipe: Recipe, faktor: int = 1,
+                                 tag: date | None = None) -> list[dict]:
+        """Return list of missing ingredients with needed/available amounts.
+
+        ``tag``: der Tag des Gerichts. Damit traegt jede Zeile
+        ``ausser_saison`` (app/services/saison.py): fehlt sie, wird sie an
+        diesem Tag nicht eingekauft.
+        """
         missing = []
         for ri in recipe.ingredients:
             if ri.optional_bool:
@@ -342,7 +321,7 @@ class MealDecisionEngine:
             ing = ri.ingredient
             if not ing or (ing.category or "") in GRUNDVORRAT:
                 continue
-            avail = (self._get_available_cached(ing.lager_product_id, ri.unit)
+            avail = (self._get_available_cached(ing.lager_product_id, ri.unit, ing.stueck_g)
                      if ing.lager_product_id else 0.0)
             if avail < ri.amount * faktor - 0.001:
                 missing.append({
@@ -350,6 +329,7 @@ class MealDecisionEngine:
                     "needed": ri.amount * faktor,
                     "available": round(avail, 1),
                     "unit": ri.unit,
+                    "ausser_saison": tag is not None and saison.ausser_saison(ing, tag),
                 })
         return missing
 
@@ -537,23 +517,16 @@ class MealDecisionEngine:
             if not ing:
                 continue
             if (ing.category or "") in GRUNDVORRAT:
-                # Gewuerze und Oel gelten als da: sie haelt der Mindestbestand
-                # im Lager nach (Owner 2026-11-06), ein Rest Paprikapulver soll
-                # kein Gericht aus dem Plan nehmen.
                 continue
             if not ing.lager_product_id:
-                # Owner 2026-11-08: was das Lager nicht kennt, ist nicht da.
-                # Bis dahin galt es als vorhanden; 99 von 118 Zutaten waren
-                # unverknuepft, und der Plan fuellte sich bei leerem Lager mit
-                # denselben drei Gerichten an jedem Tag. Verknuepft wird beim
-                # Einbuchen automatisch, wenn der Name passt (lager_abgleich).
                 return False
-            avail = self._get_available_cached(ing.lager_product_id, ri.unit)
+            avail = self._get_available_cached(ing.lager_product_id, ri.unit, ing.stueck_g)
             if avail < ri.amount * faktor - 0.001:
                 return False
         return True
 
-    def _get_available_cached(self, product_id: int, unit: str) -> float:
+    def _get_available_cached(self, product_id: int, unit: str,
+                              stueck_g: float | None = None) -> float:
         key = (product_id, unit)
         if key not in self._availability_cache:
             # Der Zwischenspeicher hier fasst WIEDERHOLTE Fragen nach
@@ -563,13 +536,14 @@ class MealDecisionEngine:
             # beantwortet alle davon ohne einen weiteren Aufruf; ist keiner
             # geladen, geht `get_available` wie bisher ueber HTTP.
             self.lager.schnappschuss_laden()
-            raw = self.lager.get_available(product_id, unit)
+            raw = self.lager.verfuegbar(product_id, unit, stueck_g)
             reserved = self._ingredient_reservations.get(key, 0)
             self._availability_cache[key] = max(0, raw - reserved)
         return self._availability_cache[key]
 
     def _load_expiring_product_ids(self) -> None:
         entries = self.lager.get_expiring(days=settings.EXPIRY_THRESHOLD_DAYS)
+        entries = list(entries) + list(self.lager.get_verplanen())
         self._expiring_product_ids = {
             e.get("product_id") for e in entries if e.get("product_id")
         }
@@ -638,7 +612,7 @@ class MealDecisionEngine:
         if bd.expiry_util > 0:
             reasons.append((
                 bd.expiry_util * weights.get("w_mhd", 0.25),
-                f"Nutzt bald ablaufende Zutaten ({bd.expiry_util:.0%} der Zutaten nahe MHD)",
+                f"Nutzt bald ablaufende Zutaten oder Vorrat, der dran ist ({bd.expiry_util:.0%} der Zutaten)",
             ))
         if bd.effort > 0.5:
             reasons.append((

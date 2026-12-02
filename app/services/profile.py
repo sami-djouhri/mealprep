@@ -32,10 +32,6 @@ ACTIVITY_MULTIPLIERS = {
 }
 
 
-# ---------------------------------------------------------------------------
-# Zielrichtung: die Phase fuehrt, das Zielgewicht warnt (Entscheid 24.10.)
-# ---------------------------------------------------------------------------
-
 RICHTUNGEN = ("defizit", "aufbau", "halten")
 
 #: Kalorienabstand zum TDEE und Makros in g je kg Koerpergewicht je Richtung.
@@ -121,7 +117,6 @@ class ProfileService:
     # ----- CRUD -----
 
     def get_or_create(self) -> UserProfile:
-        # Multi-Tenant: pro sub ein Profil; Query ist owner_sub-gescoped.
         profile = self.db.execute(
             select(UserProfile).order_by(UserProfile.id).limit(1)
         ).scalar_one_or_none()
@@ -136,7 +131,6 @@ class ProfileService:
         profile = self.get_or_create()
         data = dict(data)
         if "fehlende_geraete" in data:
-            # Alter Weg ueber die Fehlliste; der Bestand ist seit 2026-11-22 positiv.
             from app.services import kueche
             kueche.setzen_aus_fehlliste(self.db, profile, list(data.pop("fehlende_geraete") or []))
         if "vorhandene_geraete" in data:
@@ -164,12 +158,6 @@ class ProfileService:
             if feld in aenderung:
                 setattr(profile, spalte, _von_zentral(spalte, aenderung[feld]))
         self.db.flush()
-
-    # ----- Body metrics -----
-    #
-    # Seit 2026-11-21 stillgelegt: Messungen fuehrt Fitness, der aktuelle
-    # Wert liegt in shell-api. Die Tabelle `body_metric` bleibt lesbar
-    # (Altbestand, Loeschplan), es kommt nichts mehr dazu.
 
     def get_metrics(self, limit: int = 90) -> list[BodyMetric]:
         return list(

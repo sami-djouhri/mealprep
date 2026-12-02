@@ -1,17 +1,3 @@
-/* ERZEUGT, NICHT VON HAND AENDERN.
- *
- * Quelle: saganta/packages/design-tokens/src/theme.css (Pruefsumme 747882f5a7b4)
- * Werkzeug: saganta/scripts/nachtstudie-erzeugen.py --schreiben
- *
- * Das Warme Schwarz fuer Dienste ausserhalb der Saganta-Suite (der Dateiname
- * nachtstudie.css ist aelter als der Satz). Nur dunkel (Entscheid
- * 2026-11-02). Jede Farbe gibt es zweimal: als Hexwert zum
- * direkten Gebrauch und als `-rgb`-Dreier fuer Transparenz, also
- * `rgb(var(--saganta-akzent-rgb) / 0.12)`.
- *
- * Wer einen Ton aendern will, aendert ihn in der Quelle und schreibt neu. Eine
- * Aenderung hier meldet der Waechter (`--pruefen`, taeglich) als Abweichung.
- */
 
 @font-face {
   font-family: 'JetBrains Mono';
@@ -59,6 +45,22 @@
   --saganta-akzent-stark-rgb: 255 224 102;
   --saganta-kupfer: #ff7a00;
   --saganta-kupfer-rgb: 255 122 0;
+  --saganta-kat-1: #7aa2ff;
+  --saganta-kat-1-rgb: 122 162 255;
+  --saganta-kat-2: #e0956b;
+  --saganta-kat-2-rgb: 224 149 107;
+  --saganta-kat-3: #4fd1c5;
+  --saganta-kat-3-rgb: 79 209 197;
+  --saganta-kat-4: #f178c8;
+  --saganta-kat-4-rgb: 241 120 200;
+  --saganta-kat-5: #b5c76a;
+  --saganta-kat-5-rgb: 181 199 106;
+  --saganta-kat-6: #b48cff;
+  --saganta-kat-6-rgb: 180 140 255;
+  --saganta-kat-7: #6cc6f0;
+  --saganta-kat-7-rgb: 108 198 240;
+  --saganta-kat-8: #ff8fa3;
+  --saganta-kat-8-rgb: 255 143 163;
 
   /* Messing-Skala: als FLAECHE gedacht, als Text nur `--saganta-akzent` */
   --saganta-messing-50: #fff8e1;

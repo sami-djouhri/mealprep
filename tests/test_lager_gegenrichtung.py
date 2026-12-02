@@ -159,8 +159,6 @@ def test_umlaute_trennen_nicht(db):
     assert lager_abgleich.produkte_ohne_zutat(db, lager) == []
 
 
-# --- Bestand: nicht gemessen ist nicht leer ---
-
 def test_unbekannter_bestand_bleibt_none(db):
     """``None`` heisst nicht gemessen, ``0.0`` heisst gemessen und leer.
 

@@ -88,7 +88,7 @@ def ingredient_stock(ingredient_id: int, db: Session = Depends(get_db)):
     if not ing.lager_product_id:
         return {"ingredient_id": ingredient_id, "lager_product_id": None, "available": 0.0, "unit": ing.default_unit}
     lager = LagerAdapter()
-    available = lager.get_available(ing.lager_product_id, ing.default_unit)
+    available = lager.verfuegbar(ing.lager_product_id, ing.default_unit, ing.stueck_g)
     return {
         "ingredient_id": ingredient_id,
         "lager_product_id": ing.lager_product_id,
@@ -120,7 +120,7 @@ def check_feasibility(recipe_id: int, portions: int = 1, db: Session = Depends(g
         ing = ri.ingredient
         needed = ri.amount * portions
         lager_pid = ing.lager_product_id if ing else None
-        available = lager.get_available(lager_pid, ri.unit) if lager_pid else 0.0
+        available = lager.verfuegbar(lager_pid, ri.unit, ing.stueck_g) if lager_pid else 0.0
         sufficient = available >= needed - 0.001
         if not sufficient:
             all_sufficient = False
@@ -156,15 +156,6 @@ def _ing_out(i: Ingredient) -> IngredientOut:
         lager_product_id=i.lager_product_id,
     )
 
-
-# ----- Lager-Abgleich -----
-#
-# Gemessen am 2026-09-12: null von 47 Zutaten waren mit einem Lager-Produkt
-# verknuepft, bei 45 Rezepten und 679 geplanten Mahlzeiten. Damit lieferte
-# ``get_available`` ueberall 0, die Machbarkeit jedes Rezepts war "nichts da",
-# und die Einkaufsliste zog den Vorrat nie ab. Der Adapter haengt an zehn
-# Stellen und trug trotzdem nichts, weil die eine Verbindung fehlte, die von
-# Hand haette gesetzt werden muessen.
 
 
 @router.get("/lager-abgleich", response_model=LagerAbgleichAntwort)

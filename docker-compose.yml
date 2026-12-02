@@ -47,19 +47,6 @@ services:
       - TRAININGSTAG_ANTEIL=${TRAININGSTAG_ANTEIL:-0.10}
       # Mandant fuer headerlose interne Aufrufer. Leer = niemand, fail-closed.
       - DEFAULT_OWNER_SUB=${DEFAULT_OWNER_SUB:-}
-    # `lager_net` und `kalender_net` sind hier am 2026-09-06 entfallen. Sie
-    # waren Aliase auf die Default-Netze der Nachbarprojekte und sollten
-    # `http://lager:8000` und `http://kalender:8085` aufloesbar machen. Gemessen
-    # aus dem laufenden Container: beide Namen zeigen auf 10.210.3.x, also auf
-    # cc-apps, in dem alle vier Apps ohnehin haengen.
-    #
-    # Bei `lager_net` war es sogar schlimmer als redundant: `lager` haengt
-    # ueberhaupt nicht in `lager_default` (nur in cc-apps und cc-core). Der Alias
-    # zog mealprep also in ein Netz, das nach lager benannt ist und lager nicht
-    # enthaelt. Er konnte nie etwas beigetragen haben.
-    #
-    # Beide kosteten aber ein `external: true`-Netz, das ein Fremder nicht
-    # anlegen kann, weil es aus einem fremden Compose-Projekt stammt.
     networks:
       - default
       - eingang-net
@@ -78,17 +65,6 @@ services:
 volumes:
   mealprep-data:
 
-# Lokal definiert statt `external: true`, damit dieses Compose ueberall laeuft
-# und nicht nur auf dem einen Wirt, der die Bruecken vorher angelegt hat. Die
-# Homelab-Sicht steht in `docker-compose.homelab.yml` und wird dort ueber
-# COMPOSE_FILE in der .env mitgeladen.
-#
-# Die Schluessel heissen seit dem 2026-10-06 nicht mehr wie die Zonen: ohne
-# das Override entstand sonst ein privates `mealprep_cc-apps`, das wie die Zone
-# aussieht und keine ist, und ein Container darin ist fuer
-# `docker-network-watcher` unsichtbar. Alle sechs Suite-Teile und das Dach
-# fuehren denselben Satz Namen und Subnetze, damit die Verschmelzung beim
-# `include:` widerspruchsfrei bleibt. `docker/docs/SUBNETZE_BASIS_COMPOSE.md`.
 networks:
   eingang-net:
     ipam:

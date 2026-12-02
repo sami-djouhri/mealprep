@@ -34,7 +34,7 @@ def fehlende_zutaten(tage: int = Query(7, ge=1, le=30),
     Die Antwort nennt den Schalter, damit der Aufrufer sieht, dass er galt."""
     heute = date.today()
     try:
-        zeilen = ShoppingService(db).fehlende_zutaten(heute, tage, nur_gewaehlt)
+        zeilen, ausser = ShoppingService(db).fehlend_und_ausser_saison(heute, tage, nur_gewaehlt)
     except LagerUnavailable as exc:
         # 503 statt einer Liste aus unbekanntem Bestand: die Einkaufsliste
         # behaelt dann ihren letzten Stand, statt alles als fehlend zu zeigen.
@@ -52,8 +52,22 @@ def fehlende_zutaten(tage: int = Query(7, ge=1, le=30),
             "gerichte_tage": z.get("gerichte_tage", {}),
             "gruende": z["reason_codes"],
         })
+    # Fehlt, aber ausser Saison: ein Hinweis fuer den Aufrufer, kein Einkauf
+    # (app/services/saison.py). Die Einkaufsliste liest nur ``zutaten``.
+    nicht_kaufen = []
+    for z in ausser:
+        zutat = db.get(Ingredient, z["ingredient_id"])
+        nicht_kaufen.append({
+            "zutat_id": z["ingredient_id"],
+            "name": zutat.name_canonical if zutat else f"Zutat {z['ingredient_id']}",
+            "menge": z["menge"],
+            "einheit": z["unit"],
+            "saison": zutat.saison if zutat else [],
+            "gerichte": z["gerichte"],
+            "gerichte_tage": z["gerichte_tage"],
+        })
     return {"tage": tage, "von": heute.isoformat(), "nur_gewaehlt": nur_gewaehlt,
-            "zutaten": zutaten}
+            "zutaten": zutaten, "ausser_saison": nicht_kaufen}
 
 
 @router.get("/shopping/current/view", include_in_schema=False)

@@ -32,19 +32,11 @@ from app import messwerte
 from app.services import rezept_vault, tagestakt
 from app.services.lager_adapter import LagerUnavailable
 
-# ---------------------------------------------------------------------------
-# In-memory rate limiter: 60 requests per minute per IP
-# ---------------------------------------------------------------------------
 RATE_LIMIT = 60
 RATE_WINDOW = 60  # seconds
 _rate_store: dict[str, tuple[int, float]] = {}  # ip -> (count, window_start)
 _rate_last_cleanup = time.monotonic()
 RATE_CLEANUP_INTERVAL = 300  # 5 minutes
-# Nicht mitgezaehlt: statische Dateien und Rezeptbilder (nur lesend, GET).
-# Seit jedes Rezept ein Bild hat (2026-11-04), laedt die Rezeptliste eins je
-# Rezept; mit ueber hundert Rezepten loeste ein einziger Seitenaufruf die
-# Bremse aus. Hinter Tardis kommen alle Nutzer von derselben Adresse, die 60
-# teilen sich also alle.
 RATE_FREI = re.compile(r"^/(static/|recipes/\d+/bild$)")
 
 

@@ -96,6 +96,7 @@ def _build_slot(s: MealSlot) -> DashboardSlot:
             needed=m.get("needed", 0),
             available=m.get("available", 0),
             unit=m.get("unit", ""),
+            ausser_saison=bool(m.get("ausser_saison")),
         ))
 
     return DashboardSlot(
@@ -800,6 +801,7 @@ def get_swap_candidates(slot_id: int, db: Session = Depends(get_db)):
             missing_ingredients=[
                 MissingIngredient(**m) for m in c["missing_ingredients"]
             ],
+            ausser_saison=[m["name"] for m in c["missing_ingredients"] if m.get("ausser_saison")],
         ))
 
     return SwapCandidatesResponse(

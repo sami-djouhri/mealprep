@@ -71,12 +71,15 @@ class Ingredient(Base):
     # JSON text columns
     nutrition_per_100_json: Mapped[str | None] = mapped_column(Text)
     typical_pack_sizes_json: Mapped[str | None] = mapped_column(Text)
+    # Gramm je Stueck aus dem Rezept-Vault (Feld stueck_g), nur bei Einheit
+    # piece. NULL heisst: kein Umrechnen, ein Lager-Produkt in Gramm passt nicht.
+    stueck_g: Mapped[float | None] = mapped_column(Float)
+    # Saison-Monate aus dem Rezept-Vault (Feld saison), JSON-Liste 1 bis 12.
+    # NULL heisst ganzjaehrig (app/services/saison.py).
+    saison_json: Mapped[str | None] = mapped_column(Text)
     shelf_life_type: Mapped[str] = mapped_column(String(20), default="MHD")
     synonyms_json: Mapped[str | None] = mapped_column(Text)
 
-    # Stillgelegt (Entscheid 2026-10-24: keine Allergien im Haushalt).
-    # Die Spalte bleibt, damit kein Schema-Umbau noetig ist; gelesen und
-    # geschrieben wird sie nicht mehr. Stand bei der Stilllegung: 0 von 52 gesetzt.
     allergens_json: Mapped[str | None] = mapped_column(Text)
 
     # Lager integration: maps this ingredient to a product in the Lager service
@@ -110,6 +113,14 @@ class Ingredient(Base):
     @synonyms.setter
     def synonyms(self, val: list[str]):
         self.synonyms_json = _json_default(val)
+
+    @property
+    def saison(self) -> list[int]:
+        return _json_load(self.saison_json) or []
+
+    @saison.setter
+    def saison(self, val: list[int]):
+        self.saison_json = _json_default(val) if val else None
 
 
 # ---------------------------------------------------------------------------
@@ -221,9 +232,6 @@ class GoalPhase(Base):
     macro_targets_json: Mapped[str | None] = mapped_column(Text)
     scoring_weights_json: Mapped[str | None] = mapped_column(Text)
     is_active: Mapped[bool] = mapped_column(Boolean, default=False)
-    #: ``defizit`` | ``aufbau`` | ``halten``. Fuehrt die Zielrichtung
-    #: (Entscheid 2026-10-24, Migration 0014). NULL: wie vor der Migration
-    #: aus ``target_weight_kg`` gegen ``weight_kg``.
     richtung: Mapped[str | None] = mapped_column(String(20))
 
     @property
@@ -293,16 +301,11 @@ class UserProfile(Base):
     body_fat_pct: Mapped[float | None] = mapped_column(Float)
     activity_level: Mapped[str] = mapped_column(String(20), nullable=False, default="moderate")
     waist_cm: Mapped[float | None] = mapped_column(Float)
-    # Stillgelegt wie ``Ingredient.allergens_json`` (Entscheid
-    # 2026-10-24). Stand bei der Stilllegung: in 0 Profilen gesetzt.
     allergies_json: Mapped[str | None] = mapped_column(Text)
     intolerances_json: Mapped[str | None] = mapped_column(Text)
     target_weight_kg: Mapped[float | None] = mapped_column(Float)
     kcal_target_override: Mapped[int | None] = mapped_column(Integer)
     excluded_ingredient_ids_json: Mapped[str | None] = mapped_column(Text)
-    # Stillgelegt seit 2026-11-22 (Migration 0024): die Liste "fehlt mir"
-    # liess jedes Geraet, das neue Rezepte mitbrachten, still als vorhanden
-    # gelten. Wahr ist jetzt der Bestand unten (app/services/kueche.py).
     fehlende_geraete_json: Mapped[str | None] = mapped_column(Text)
     # Kuechen-Bestand: was da ist, und welche Geraete der Nutzer schon einmal
     # entschieden hat. Ein Katalog-Geraet ausserhalb von ``bekannte`` ist neu
@@ -326,11 +329,7 @@ class UserProfile(Base):
     def bekannte_geraete(self, val: list[str]):
         self.bekannte_geraete_json = _json_default(sorted(set(val)))
 
-    # Haushalt (Owner 2026-11-03: zwei Personen, einer bedient). Wie viele
-    # essen mit, und welche Mahlzeit gilt fuer alle (app/services/haushalt.py).
     haushalt_personen: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
-    # Probierliste (Owner 2026-11-06): so viele „kenn ich nicht"-Gerichte streut
-    # der Planer je Woche ein, 0 schaltet es ab.
     probier_pro_woche: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
     zu_zweit_json: Mapped[str | None] = mapped_column(Text)
 
@@ -495,8 +494,6 @@ class SupplementLog(Base):
 class RecipeHidden(Base):
     __tablename__ = "recipe_hidden"
 
-    # Composite-PK: ein Ausblende-Eintrag pro (Nutzer, Rezept). owner_sub wird
-    # vom Tenant-Scoping gestempelt (STRICT_MODELS in app/tenant.py).
     owner_sub: Mapped[str] = mapped_column(String(128), primary_key=True, server_default=_OWNER)
     recipe_id: Mapped[int] = mapped_column(ForeignKey("recipe.id"), primary_key=True)
 

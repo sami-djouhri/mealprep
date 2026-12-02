@@ -64,7 +64,7 @@ FELDER = {
                {"tags", "naehrwerte_portion", "techniken", "geraete", "wissen", "bild",
                 "aliases", "ersetzt"}),
     "zutat": ({"typ", "kennung", "kategorie", "einheit", "haltbarkeit"},
-              {"naehrwerte_100", "packungen", "synonyme", "wissen"}),
+              {"naehrwerte_100", "packungen", "synonyme", "wissen", "stueck_g", "saison"}),
     "technik": ({"typ", "kennung"}, {"geraete", "wissen"}),
     "geraet": ({"typ", "kennung"}, {"wissen", "grundausstattung", "ersatz"}),
 }
@@ -111,6 +111,13 @@ class Zutat:
     naehrwerte: dict | None
     packungen: list
     synonyme: list[str]
+    #: Gramm je Stueck, nur bei Einheit Stueck. Damit rechnet MealPrep einen
+    #: Lager-Bestand in Gramm auf Stueck um (lager_adapter.verfuegbar).
+    stueck_g: float | None = None
+    #: Monate (1 bis 12), in denen die Zutat im Handel zu haben ist. Leer
+    #: heisst ganzjaehrig. Ausserhalb kommt sie nicht auf die Einkaufsliste,
+    #: was im Lager liegt, wird trotzdem verplant (app/services/saison.py).
+    saison: list[int] = field(default_factory=list)
 
 
 @dataclass
@@ -292,12 +299,32 @@ def lesen(pfad: Path) -> Bestand:
         syn = daten.get("synonyme") or []
         if not (isinstance(syn, list) and all(isinstance(s, str) for s in syn)):
             befunde.append(f"{ort}: synonyme muss eine Liste von Texten sein")
+        stueck_g = daten.get("stueck_g")
+        if stueck_g is not None:
+            if not (_zahl(stueck_g) and stueck_g > 0):
+                befunde.append(f"{ort}: stueck_g muss eine Zahl ueber 0 sein")
+                stueck_g = None
+            elif einheit != "Stück":
+                befunde.append(f"{ort}: stueck_g gibt es nur bei einheit Stück")
+                stueck_g = None
+        saison = daten.get("saison")
+        if saison is None:
+            saison = []
+        elif not (isinstance(saison, list)
+                  and all(isinstance(m, int) and not isinstance(m, bool) and 1 <= m <= 12
+                          for m in saison)
+                  and 0 < len(set(saison)) == len(saison) < 12):
+            befunde.append(f"{ort}: saison muss eine Liste verschiedener Monate 1 bis 12 sein, "
+                           "nicht leer und nicht alle zwoelf (ganzjaehrig: Feld weglassen)")
+            saison = []
         bestand.zutaten.append(Zutat(
             name=name, kennung=str(daten.get("kennung")),
             kategorie=str(daten.get("kategorie") or ""),
             einheit=EINHEITEN.get(einheit, "g"), haltbarkeit=str(daten.get("haltbarkeit")),
             naehrwerte=nw, packungen=list(pk) if isinstance(pk, list) else [],
             synonyme=list(syn) if isinstance(syn, list) else [],
+            stueck_g=float(stueck_g) if stueck_g is not None else None,
+            saison=sorted(saison),
         ))
 
     for name, (daten, rumpf) in notizen["rezept"].items():
@@ -480,7 +507,9 @@ def einspielen(db, bestand: Bestand, max_entfernen: int = MAX_ENTFERNEN) -> dict
             gleich = (vorher == (v.kennung, v.name, v.kategorie, v.einheit, v.haltbarkeit)
                       and json_gleich(z.nutrition_per_100_json, v.naehrwerte)
                       and (z.typical_pack_sizes or []) == v.packungen
-                      and (z.synonyms or []) == v.synonyme)
+                      and (z.synonyms or []) == v.synonyme
+                      and z.stueck_g == v.stueck_g
+                      and z.saison == v.saison)
             if not gleich:
                 bericht["zutaten_geaendert"] += 1
         z.kennung = v.kennung
@@ -491,6 +520,8 @@ def einspielen(db, bestand: Bestand, max_entfernen: int = MAX_ENTFERNEN) -> dict
         z.nutrition_per_100_json = json.dumps(v.naehrwerte, ensure_ascii=False) if v.naehrwerte else None
         z.typical_pack_sizes = v.packungen
         z.synonyms = v.synonyme
+        z.stueck_g = v.stueck_g
+        z.saison = v.saison
         zutat_id[v.name] = z
     db.flush()
     vault_zutaten = {v.kennung for v in bestand.zutaten}
@@ -592,7 +623,6 @@ def _umhaengen(db, alt_id: int, neu_id: int) -> None:
         schon = {x.owner_sub for x in _alle(db, select(modell).where(modell.recipe_id == neu_id))}
         for x in _alle(db, select(modell).where(modell.recipe_id == alt_id)):
             if x.owner_sub not in schon:
-                # Primaerschluessel (owner_sub, recipe_id): neu anlegen statt umschreiben.
                 felder = {c.name: getattr(x, c.name) for c in modell.__table__.columns}
                 felder["recipe_id"] = neu_id
                 db.add(modell(**felder))
@@ -639,8 +669,6 @@ def abgleichen(pfad: Path, erzwingen: bool = False) -> dict:
         return stand
     stand.update(ergebnis="ok", befunde=[], bericht=bericht, fingerabdruck=fp)
     if bericht["rezepte_neu"] or bericht["rezepte_geaendert"] or bericht["rezepte_zusammengefuehrt"]:
-        # Owner 2026-11-08: ein neues Rezept, das den Vorrat besser nutzt, soll
-        # in den Plan kommen, statt liegen zu bleiben.
         from app.services import tagestakt
         try:
             tagestakt.neu_abstimmen("Rezept-Vault geaendert")

@@ -20,11 +20,12 @@ from app.schemas import (
     RecipeOut,
     RecipeUpdate,
 )
-from app.services import bilder, lager_abgleich
+from app.services import bilder, lager_abgleich, rezept_import
 from app.services.lager_adapter import LagerAdapter
 from app.services.meal_decision import MealDecisionEngine
 from app.services.profile import ProfileService
 from app.services.recipes import RecipesService
+from app.kategorie import einrichten as kategorie_einrichten
 
 router = APIRouter(prefix="/recipes", tags=["recipes"])
 html_router = APIRouter(prefix="/rezepte", tags=["rezepte-ui"])
@@ -32,6 +33,7 @@ ingredients_html_router = APIRouter(prefix="/zutaten", tags=["zutaten-ui"])
 
 log = logging.getLogger(__name__)
 templates = Jinja2Templates(directory="app/templates")
+kategorie_einrichten(templates)
 
 # Tags sind Kennungen ("fruehstueck"), angezeigt wird das Wort dazu.
 TAG_WORTE = {
@@ -64,6 +66,7 @@ def _recipe_to_out(r: Recipe, foto_stand: str | None = None) -> RecipeOut:
         ingredients=ingredients,
         instructions=r.instructions,
         aus_vault=r.aus_vault,
+        kennung=r.kennung,
         techniken=r.techniken,
         geraete=r.geraete,
         aliases=r.aliases,
@@ -73,8 +76,6 @@ def _recipe_to_out(r: Recipe, foto_stand: str | None = None) -> RecipeOut:
 
 def _bild_felder(r: Recipe, foto_stand: str | None) -> dict:
     if foto_stand is None:
-        # Ohne Angabe selbst nachsehen, sonst zeigte jede Liste das Vault-Bild
-        # statt des eigenen Fotos. Die Sitzung traegt den Mandanten.
         db = object_session(r)
         if db is not None:
             foto_stand = bilder.fotos_je_rezept(db, [r.id]).get(r.id)
@@ -312,6 +313,7 @@ def create_recipe(body: RecipeCreate, db: Session = Depends(get_db)):
         name=body.name,
         portions_default=body.portions_default,
         cook_time_min=body.cook_time_min,
+        instructions=body.instructions,
         owner_sub=sub,
     )
     r.tags = body.tags
@@ -372,8 +374,6 @@ def recipes_list_page(
     max_kcal: float | None = Query(None, description="max kcal"),
     flash: str = Query("", alias="flash"),
     show_hidden: bool = Query(False, description="ausgeblendete Rezepte anzeigen"),
-    # Standard: nur, was mit der eigenen Kueche geht (Owner 2026-11-22). Der
-    # Rest bleibt einen Klick entfernt, mit Zahl, damit nichts still fehlt.
     auch_ohne_geraet: bool = Query(False, description="auch Rezepte zeigen, fuer die ein Geraet fehlt"),
     db: Session = Depends(get_db),
 ):
@@ -473,6 +473,52 @@ def recipe_new_page(request: Request, db: Session = Depends(get_db)):
     })
 
 
+@html_router.get("/import", response_class=HTMLResponse)
+def recipe_import_page(request: Request):
+    return templates.TemplateResponse(request, "recipe_import.html", {
+        "request": request, "active_nav": "recipes", "text": "", "fehler": None,
+    })
+
+
+@html_router.post("/import", response_class=HTMLResponse)
+async def recipe_import_preview(request: Request, db: Session = Depends(get_db)):
+    """Eingefuegten Text lesen und das Rezeptformular damit vorfuellen.
+
+    Speichert nichts: gespeichert wird erst ueber das Formular (POST /rezepte),
+    nachdem der Mensch die markierten Zeilen zugeordnet hat.
+    """
+    form = await request.form()
+    text = str(form.get("text") or "")
+    all_ingredients = list(
+        db.execute(select(Ingredient).order_by(Ingredient.name_canonical)).scalars().all()
+    )
+    fehler = None
+    entwurf = None
+    if not text.strip():
+        fehler = "Bitte Rezepttext oder Seitenquelltext einfügen."
+    else:
+        try:
+            entwurf = rezept_import.lesen(text, all_ingredients)
+        except ValueError as exc:
+            fehler = str(exc)
+        else:
+            if not entwurf.name and not entwurf.zeilen:
+                fehler = "Darin war kein Rezept zu erkennen."
+    if fehler:
+        return templates.TemplateResponse(request, "recipe_import.html", {
+            "request": request, "active_nav": "recipes", "text": text[:20000], "fehler": fehler,
+        }, status_code=422)
+    return templates.TemplateResponse(request, "recipe_form.html", {
+        "request": request,
+        "all_ingredients": all_ingredients,
+        "active_nav": "recipes",
+        "recipe": entwurf,
+        "import_zeilen": [z.__dict__ for z in entwurf.zeilen],
+        "import_form": entwurf.form,
+        "import_offen": entwurf.offen,
+    })
+
+
 @html_router.post("", response_class=RedirectResponse)
 async def recipe_create_from_form(
     request: Request,
@@ -489,6 +535,7 @@ async def recipe_create_from_form(
     tags_raw = form.get("tags", "")
 
     r = Recipe(name=name, portions_default=portions_default, cook_time_min=cook_time_min,
+               instructions=form.get("instructions", "").strip() or None,
                owner_sub=db.info.get("owner_sub"))
 
     tag_list = [t.strip() for t in tags_raw.split(",") if t.strip()] if tags_raw else []
@@ -692,6 +739,17 @@ def recipe_delete_from_form(
     )
 
 
+@html_router.get("/vault/{kennung}", response_class=RedirectResponse)
+def recipe_nach_kennung(kennung: str, db: Session = Depends(get_db)):
+    """Feste Adresse eines Katalogrezepts: Wissen verlinkt Rezept-Belege hierher,
+    weil es die Kennung der Vault-Notiz kennt, die Nummer hier aber nicht. Auf dem
+    Telefon faengt die MealPrep-App dieselbe Adresse ab."""
+    r = db.execute(select(Recipe).where(Recipe.kennung == kennung)).scalar_one_or_none()
+    if r is None:
+        raise DomainError("Rezept nicht gefunden", {"kennung": kennung})
+    return RedirectResponse(url=f"/rezepte/{r.id}", status_code=303)
+
+
 @html_router.get("/{recipe_id}", response_class=HTMLResponse)
 def recipe_detail_page(
     request: Request,
@@ -741,17 +799,6 @@ def ingredients_list_page(
         ).scalars().all()
     )
 
-    # Was im Haus liegt und hier keine Zutat hat, gehoert auf diese Seite:
-    # sie ist der Ort, an dem Zutaten gepflegt werden. Vorher war dieser
-    # Zustand nur ueber GET /inventory/lager-abgleich zu sehen, und auch dort
-    # erst seit dem 2026-10-24 - es gab also keine Flaeche, auf der ein
-    # ungenutzter Vorrat jemandem aufgefallen waere.
-    #
-    # ⚠️ Fail-soft, und zwar bewusst: die Zutatenliste selbst braucht kein
-    # Lager. Ein nicht erreichbares Lager darf sie nicht mitnehmen. Die
-    # leere Liste wird deshalb von "nicht gefragt"
-    # unterschieden (``lager_gefragt``), sonst liest sich ein Ausfall als
-    # "alles abgedeckt".
     fehlende_produkte: list = []
     lager_gefragt = False
     try:

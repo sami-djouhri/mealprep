@@ -31,7 +31,7 @@ from sqlalchemy.orm import Session
 
 from app.domain import DomainError
 from app.models import Ingredient
-from app.services.lager_adapter import LagerAdapter, LagerUnavailable
+from app.services.lager_adapter import LagerAdapter, LagerUnavailable, einheiten_passen
 
 
 def normalisieren(name: str) -> str:
@@ -72,9 +72,6 @@ class ProduktOhneZutat:
     lager_product_name: str
     lager_unit: str | None
     kategorie: str | None = None
-    #: Summe ueber alle Bestandseintraege in der Standardeinheit des Produkts.
-    #: ``None`` heisst **nicht gemessen**, nicht "nichts da" - derselbe
-    #: Unterschied, den ``bestand_gesamt`` traegt.
     bestand: float | None = None
 
 
@@ -123,13 +120,20 @@ def vorschlaege(db: Session, lager: LagerAdapter | None = None) -> list[Vorschla
             continue
 
         lager_einheit = produkt.get("default_unit")
-        einheit_gleich = bool(lager_einheit) and zutat.default_unit == lager_einheit
+        einheit_gleich = einheiten_passen(zutat.default_unit, lager_einheit, zutat.stueck_g)
         hinweis = None
-        if not einheit_gleich:
+        if einheit_gleich and zutat.default_unit != lager_einheit:
+            hinweis = (
+                f"Im Lager in {lager_einheit}, hier in Stueck: umgerechnet mit "
+                f"{zutat.stueck_g:g} g je Stueck (Feld stueck_g im Rezept-Vault)."
+            )
+        elif not einheit_gleich:
             hinweis = (
                 f"Einheiten unterschiedlich: hier {zutat.default_unit}, "
                 f"im Lager {lager_einheit}. Der Bestand wuerde falsch gerechnet."
             )
+            if zutat.default_unit == "piece" and lager_einheit == "g":
+                hinweis += " Abhilfe: ein Stueckgewicht (stueck_g) an der Zutat im Rezept-Vault."
 
         gefunden.append(Vorschlag(
             ingredient_id=zutat.id,
@@ -187,9 +191,6 @@ def produkte_ohne_zutat(
         for syn in zutat.synonyms or []:
             zutaten_namen.add(normalisieren(syn))
 
-    # ``None`` heisst nicht gemessen und wird so weitergegeben, statt als 0 zu
-    # erscheinen: "liegt ungenutzt im Vorrat" und "Bestand unbekannt" sind
-    # verschiedene Auskuenfte.
     bestaende = lager.bestand_gesamt()
 
     fehlend: list[ProduktOhneZutat] = []
@@ -427,7 +428,8 @@ def automatisch_verknuepfen(db: Session, lager: LagerAdapter | None = None) -> l
         if len(zutaten) != 1 or len(kandidaten) != 1:
             continue
         z, p = zutaten[0], kandidaten[0]
-        if p["id"] in vergeben or p.get("default_unit") != z.default_unit:
+        if p["id"] in vergeben or not einheiten_passen(z.default_unit, p.get("default_unit"),
+                                                       z.stueck_g):
             continue
         paare.append((z.id, p["id"]))
     return [z.name_canonical for z in uebernehmen(db, paare, lager)]

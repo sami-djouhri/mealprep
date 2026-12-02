@@ -10,9 +10,11 @@ from app.db import get_db
 from app.models import Ingredient, Recipe
 from app.services.profile import ProfileService
 from app.services.goals import GoalsService
+from app.kategorie import einrichten as kategorie_einrichten
 
 router = APIRouter()
 templates = Jinja2Templates(directory="app/templates")
+kategorie_einrichten(templates)
 
 @router.get("/", response_class=HTMLResponse)
 def dashboard(request: Request):

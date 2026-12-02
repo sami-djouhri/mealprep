@@ -1,7 +1,7 @@
 /* ERZEUGT, NICHT VON HAND AENDERN.
  *
  * Quellen: saganta/packages/ui/src/apps.ts, packages/ui/src/components/Icon.svelte,
- * packages/design-tokens/src/theme.css (Pruefsumme c9ec432d27ed)
+ * packages/design-tokens/src/theme.css (Pruefsumme 6c46b622bad2)
  * Werkzeug: saganta/scripts/kopf-erzeugen.py --schreiben
  *
  * Der Saganta-Kopf fuer Dienste ausserhalb der SvelteKit-Suite, Gegenstueck
@@ -200,6 +200,16 @@
     "signatur": "repeating-linear-gradient(90deg, currentColor 0 12px, transparent 12px 16px, currentColor 16px 17px, transparent 17px 21px)"
   },
   {
+    "id": "schach",
+    "name": "Schach",
+    "beschreibung": "Schach gegen Stockfish und gegen Menschen im Haus, mit Uhr und Sprache.",
+    "icon": "chess-knight",
+    "sub": "schach",
+    "subHeim": null,
+    "nurHeim": true,
+    "signatur": "repeating-linear-gradient(90deg, currentColor 0 8px, transparent 8px 16px)"
+  },
+  {
     "id": "walle",
     "name": "Wall-E",
     "beschreibung": "Suchziele, Funde und Preise für Hardware, eBay-Beobachtungsliste.",
@@ -216,6 +226,7 @@
   "book": "<path d=\"M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20\"/>",
   "book-open": "<path d=\"M12 7v14\"/><path d=\"M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z\"/>",
   "calendar": "<path d=\"M8 2v4\"/><path d=\"M16 2v4\"/><rect width=\"18\" height=\"18\" x=\"3\" y=\"4\" rx=\"2\"/><path d=\"M3 10h18\"/>",
+  "chess-knight": "<g transform=\"scale(0.24)\" stroke-width=\"8\"><path d=\"M72.0 88.0 L72.0 82.5 C72.0 81.0 69.0 81.0 69.0 79.5 C69.0 77.2 64.5 77.2 64.5 75.0 C64.5 70.5 62.5 70.5 62.5 66.0 C62.5 63.0 65.5 63.0 65.5 60.0 L64.0 57.0 L36.0 57.0 L34.5 60.0 C34.5 63.0 37.5 63.0 37.5 66.0 C37.5 70.5 35.5 70.5 35.5 75.0 C35.5 77.2 31.0 77.2 31.0 79.5 C31.0 81.0 28.0 81.0 28.0 82.5 L28.0 88.0\"/><path d=\"M40 58C39 49 41 42 47.5 36.5 44 34.5 40 33.5 36 34 30 34.5 26 32 24 28c-1.5-4 1-7.5 5.5-10.5 5-3.5 9.5-6 13.5-9L46 4l4.5 7.5L56 5.5c10 6 16 18 16 32c0 8.5-1.5 15-3.5 20.5z\"/></g>",
   "dumbbell": "<path d=\"M14.4 14.4 9.6 9.6\"/><path d=\"M18.657 21.485a2 2 0 1 1-2.829-2.828l-1.767 1.768a2 2 0 1 1-2.829-2.829l6.364-6.364a2 2 0 1 1 2.829 2.829l-1.768 1.767a2 2 0 1 1 2.828 2.829z\"/><path d=\"m21.5 21.5-1.4-1.4\"/><path d=\"M3.9 3.9 2.5 2.5\"/><path d=\"M6.404 12.768a2 2 0 1 1-2.829-2.829l1.768-1.767a2 2 0 1 1-2.828-2.829l2.828-2.828a2 2 0 1 1 2.829 2.828l1.767-1.768a2 2 0 1 1 2.829 2.829z\"/>",
   "file-text": "<path d=\"M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z\"/><path d=\"M14 2v4a2 2 0 0 0 2 2h4\"/><path d=\"M10 9H8\"/><path d=\"M16 13H8\"/><path d=\"M16 17H8\"/>",
   "inbox": "<polyline points=\"22 12 16 12 14 15 10 15 8 12 2 12\"/><path d=\"M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z\"/>",

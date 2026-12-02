@@ -18,9 +18,6 @@ const STATUS_LABELS = {
 };
 
 const MEAL_COLORS = {
-  // Schluessel ist die BESCHRIFTUNG, die der Server schickt - seit dem
-  // 2026-09-27 mit Umlauten. Der data-meal-Wert unten bleibt dagegen
-  // absichtlich ASCII, an ihm haengen die CSS-Selektoren.
   "Frühstück": "var(--meal-breakfast)",
   "Mittagessen": "var(--meal-lunch)",
   "Abendessen": "var(--meal-dinner)",
@@ -111,12 +108,6 @@ function escHtml(str) {
   return div.innerHTML;
 }
 
-// ---------------------------------------------------------------------------
-// Meldeleiste (seit 2026-11-08 statt alert(), Entscheid): klein, unten,
-// in der Seite. Erfolg und Info gehen nach gut 4 s von selbst, Fehler bleiben,
-// bis man sie wegtippt. Auch die Skripte in den Vorlagen rufen melden().
-// ---------------------------------------------------------------------------
-
 function melden(text, art) {
   const fehler = art === "fehler";
   let leiste = document.getElementById("meldeleiste");
@@ -170,7 +161,6 @@ async function api(method, path, body) {
 function getMealDotColor(label) {
   if (!label) return "var(--fg-muted)";
   const l = label.toLowerCase();
-  // "Frühstück" traegt den Umlaut: bis 2026-11-14 fiel es hier durch und bekam Grau.
   if (l.includes("früh") || l.includes("frueh") || l.includes("breakfast")) return "var(--meal-breakfast)";
   if (l.includes("mittag") || l.includes("lunch")) return "var(--meal-lunch)";
   if (l.includes("mitnah") || l.includes("packed")) return "var(--meal-packed)";
@@ -204,8 +194,6 @@ async function loadDashboard(date) {
   dayCoachData = null;
   setLoading(true);
   try {
-    // POST, nicht GET: das Oeffnen plant die naechsten Tage. Der GET liest seit
-    // 2026-11-01 nur noch (app/services/tagestakt.py erklaert, warum).
     state = await api("POST", `/api/dashboard/${date}`);
     render();
   } catch (e) {
@@ -290,8 +278,6 @@ async function commitSlot(slotId) {
   }
 }
 
-// Nach dem Essen: "öfter / passt / seltener" (Entscheid 2026-11-03).
-// Zählt in die Vorliebe, die der Planer mitgewichtet (app/services/vorliebe.py).
 const RUECKMELDUNG = [
   ["oefter", "Öfter"],
   ["passt", "Passt so"],
@@ -351,6 +337,8 @@ async function openSwapModal(slotId) {
   setLoading(true);
   try {
     swapCandidates = await api("GET", `/api/swap-candidates/${slotId}`);
+    document.getElementById("swap-suche").value = "";
+    document.getElementById("filter-saison").checked = false;
     document.getElementById("swap-modal").style.display = "flex";
     renderSwapGrid();
     document.querySelector("#swap-modal .modal-close")?.focus();
@@ -369,6 +357,12 @@ function closeSwapModal() {
 
 async function doSwap(recipeId) {
   if (loading) return;
+  // Ausser Saison darf man planen, aber nicht ahnungslos: die Zutat kommt
+  // nicht auf die Einkaufsliste (app/services/saison.py).
+  const r = swapCandidates?.recipes.find((x) => x.id === recipeId);
+  if (r?.ausser_saison?.length && !confirm(
+    `${r.ausser_saison.join(", ")} hat an diesem Tag keine Saison und kommt nicht ` +
+    "auf die Einkaufsliste. Trotzdem planen?")) return;
   setLoading(true);
   try {
     state = await api("POST", `/api/slots/${swapSlotId}/swap`, {
@@ -535,21 +529,37 @@ function renderSwapGrid() {
   if (!swapCandidates) return;
   const grid = document.getElementById("swap-grid");
   const feasibleOnly = document.getElementById("filter-feasible").checked;
+  const auchSaison = document.getElementById("filter-saison").checked;
+  const suche = document.getElementById("swap-suche").value.trim().toLowerCase();
 
+  // Die Suche findet jedes Gericht, auch nicht machbare und ausser Saison.
   let recipes = swapCandidates.recipes;
-  if (feasibleOnly) {
-    recipes = recipes.filter((r) => r.feasible);
+  let ausgeblendet = 0;
+  if (suche) {
+    recipes = recipes.filter((r) => r.name.toLowerCase().includes(suche));
+  } else {
+    if (feasibleOnly) recipes = recipes.filter((r) => r.feasible);
+    if (!auchSaison) {
+      const vorher = recipes.length;
+      recipes = recipes.filter((r) => !r.ausser_saison?.length);
+      ausgeblendet = vorher - recipes.length;
+    }
   }
+  const saisonHinweis = ausgeblendet
+    ? `<p class="swap-saison-hinweis">${ausgeblendet} Gericht${ausgeblendet === 1 ? "" : "e"} außer Saison ausgeblendet.</p>`
+    : "";
 
   if (!recipes.length) {
-    const hint = feasibleOnly
-      ? "<p>Keine machbaren Rezepte. Deaktiviere den Filter, um alle zu sehen.</p>"
-      : "<p>Keine Rezepte gefunden.</p>";
-    grid.innerHTML = hint;
+    const hint = suche
+      ? "<p>Kein Gericht mit diesem Namen.</p>"
+      : feasibleOnly
+        ? "<p>Keine machbaren Rezepte. Deaktiviere den Filter, um alle zu sehen.</p>"
+        : "<p>Keine Rezepte gefunden.</p>";
+    grid.innerHTML = hint + saisonHinweis;
     return;
   }
 
-  grid.innerHTML = recipes
+  grid.innerHTML = saisonHinweis + recipes
     .map((r) => {
       const n = r.nutrition || {};
       const scoreBar = Math.round((r.score?.total || 0) * 100);
@@ -576,6 +586,7 @@ function renderSwapGrid() {
         </div>
         <div class="swap-score-bar-bg"><div class="swap-score-bar-fill" style="width:${scoreBar}%"></div></div>
         ${missingText}
+        ${r.ausser_saison?.length ? `<div class="swap-saison">Außer Saison: ${escHtml(r.ausser_saison.join(", "))}</div>` : ""}
         ${r.tags?.length ? `<div class="swap-card-tags">${r.tags.map((t) => `<span class="badge">${escHtml(t)}</span>`).join("")}</div>` : ""}
       </div>`;
     })
@@ -966,9 +977,6 @@ function renderSlots() {
 
         const slotStatusClass = s.slot_status ? `slot-${s.slot_status}` : "";
 
-        // Personen (app/services/haushalt.py): fuer wie viele gekocht wird,
-        // seit 2026-11-07 immer waehlbar 1 bis 8 (Besuch, Mitbewohner). Gebucht
-        // wird nur die eigene Portion, Lager und Einkauf rechnen mit allen.
         const haushalt = state.haushalt_personen || 1;
         const personen = s.personen || 1;
         const personenText = (n) => n === 1 ? "nur ich" : (n === haushalt ? `für ${n} (Haushalt)` : `für ${n}`);
@@ -1006,8 +1014,6 @@ function renderSlots() {
           if (s.status !== "eaten" && gc) {
             const badges = [];
             if (gc.protein_label) badges.push(`<span class="goal-badge goal-badge-protein">${escHtml(gc.protein_label)}</span>`);
-            // Nur Abweichungen, ausgeschrieben. "K:ok" und "F:ok" standen an fast
-            // jeder Karte und waren Raetsel statt Hinweis (2026-11-14).
             if (gc.carb_status === "hoch") badges.push('<span class="goal-badge goal-badge-carb-high">Kohlenh. hoch</span>');
             else if (gc.carb_status === "niedrig") badges.push('<span class="goal-badge goal-badge-carb-low">Kohlenh. niedrig</span>');
             if (gc.fat_status === "am Limit") badges.push('<span class="goal-badge goal-badge-fat-limit">Fett am Limit</span>');
@@ -1040,7 +1046,8 @@ function renderSlots() {
           const items = s.missing_ingredients
             .map(
               (m) =>
-                `${escHtml(m.name)}: ${m.available}/${m.needed} ${escHtml(m.unit)}`
+                `${escHtml(m.name)}: ${m.available}/${m.needed} ${escHtml(m.unit)}` +
+                (m.ausser_saison ? " (außer Saison, wird nicht eingekauft)" : "")
             )
             .join(", ");
           warningHtml = `
@@ -1173,10 +1180,6 @@ function renderSupplements() {
 }
 
 function renderStockIndicator() {
-  // "Unbekannt" ist nicht "leer". Bis zum 13.09.2026 zeigte diese Kachel bei
-  // jedem Ausfall von lager einen roten Balken mit "~0.0 Tage", also eine
-  // Aussage ueber den Vorrat, wo gar keine Messung vorlag. Der Balken bleibt
-  // in dem Fall weg, statt eine Zahl zu behaupten.
   if (!state.days_of_food_belastbar) {
     const grund = state.days_of_food_grund || "Keine Angabe verfügbar.";
     return `
