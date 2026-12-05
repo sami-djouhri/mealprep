@@ -43,6 +43,7 @@ class MockLagerAdapter(LagerAdapter):
     def __init__(self):
         super().__init__(base_url="http://mock-lager", timeout=1)
         self._stock: dict[tuple[int, str], float] = {}
+        self._posten: dict[tuple[int, str], list] = {}
         self._expiring: list[dict] = []
         self._critical: list[dict] = []
         self._forecast: list[dict] = []
@@ -92,6 +93,16 @@ class MockLagerAdapter(LagerAdapter):
         if self.ausgefallen:
             return None
         return dict(self._stock)
+
+    def set_posten(self, product_id: int, unit: str, posten: list[tuple[float, object]]) -> None:
+        """Posten mit MHD; die Summe gilt auch fuer ``set_stock``-Leser."""
+        self._posten[(product_id, unit)] = list(posten)
+        self._stock[(product_id, unit)] = sum(m for m, _ in posten)
+
+    def bestand_posten(self):
+        if self.ausgefallen:
+            return None
+        return {k: list(self._posten.get(k, [(v, None)])) for k, v in self._stock.items() if v > 0}
 
     def verbrauchsraten(self, days: int = 30) -> dict[int, dict] | None:
         if self.ausgefallen:

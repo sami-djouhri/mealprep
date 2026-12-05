@@ -23,8 +23,7 @@ class Settings(BaseSettings):
     # Stock forecast
     MIN_DAYS_FOOD: int = 3
 
-    # Auto-snack settings
-    SNACK_DEFICIT_THRESHOLD: float = 0.15  # 15% under daily target -> snack
+    TAGESZIEL_ANTEIL: float = 0.9
     MAX_SNACKS_PER_DAY: int = 2
 
     # Shopping: min stock runway after planned meals
@@ -36,6 +35,12 @@ class Settings(BaseSettings):
     KALENDER_TIMEOUT_SEC: int = 5
     PLAN_HORIZON_DAYS: int = 7
     ABSTIMM_MARGE: float = 0.1
+    # Auffuellen mit Einkauf (E5): Abzug vom Gesamtwert je Anteil fehlender
+    # Zutaten. Was der Vorrat zum Teil deckt, gewinnt.
+    EINKAUF_STRAFE: float = 0.5
+    # Angepinnte Gerichte nach den sieben Tagen: so weit voraus kommen ihre
+    # Zutaten als „für später“ auf die Liste (E7).
+    SPAETER_TAGE: int = 30
     # Einmal taeglich selbst planen (app/services/tagestakt.py). Aus nur fuer
     # Probelaeufe; im Betrieb plant sonst niemand, wenn die App zu bleibt.
     TAGESTAKT: bool = True

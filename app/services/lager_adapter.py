@@ -17,6 +17,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import logging
+from datetime import date
 from typing import Any
 
 import httpx
@@ -321,6 +322,29 @@ class LagerAdapter:
                     continue
                 summe[(pid, einheit)] = summe.get((pid, einheit), 0.0) + menge
         return summe
+
+    def bestand_posten(self) -> dict[tuple[int, str], list[tuple[float, date | None]]] | None:
+        """Der Bestand je (Produkt, Einheit) als Posten mit MHD, ein Durchlauf.
+
+        Fuer die Sieben-Tage-Rechnung (app/services/sieben_tage.py): Vorrat
+        zaehlt nur, wenn er am Essenstag noch gut ist (Owner 2026-12-04, E4).
+        ``None`` heisst nicht gemessen, wie bei ``bestand_gesamt``.
+        """
+        seiten = self._stock_seiten()
+        if not seiten:
+            return None if self.available else {}
+        posten_je: dict[tuple[int, str], list[tuple[float, date | None]]] = {}
+        for posten in seiten:
+            for eintrag in posten:
+                try:
+                    pid = int(eintrag["product_id"])
+                    einheit = str(eintrag.get("unit") or "g")
+                    menge = float(eintrag.get("quantity") or 0.0)
+                    mhd = date.fromisoformat(eintrag["mhd"][:10]) if eintrag.get("mhd") else None
+                except (KeyError, TypeError, ValueError):
+                    continue
+                posten_je.setdefault((pid, einheit), []).append((menge, mhd))
+        return posten_je
 
     # ----- mutation methods (raise on failure) -----
 

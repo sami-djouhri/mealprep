@@ -818,6 +818,7 @@ function renderWeekView() {
       const isoDate = day.date;
       const isToday = isoDate === today;
       const isSelected = isoDate === currentDate;
+      // Einkauf noetig (sieben Tage Essen im Haus), keine Warnung mehr.
       const hasWarning = day.slots.some(
         (s) => s.feasibility_status === "infeasible"
       );
@@ -840,7 +841,7 @@ function renderWeekView() {
 
       return `
         <div class="${cls}" data-nav-date="${isoDate}" role="button" tabindex="0"
-          aria-label="${formatWeekday(isoDate)} ${formatShortDate(isoDate)}, ${escHtml(dayTypeLabel.replace("\u00ad", ""))}${hasWarning ? ", Zutaten fehlen" : ""}"${isSelected ? ' aria-current="date"' : ""}>
+          aria-label="${formatWeekday(isoDate)} ${formatShortDate(isoDate)}, ${escHtml(dayTypeLabel.replace("\u00ad", ""))}${hasWarning ? ", Einkauf nötig" : ""}"${isSelected ? ' aria-current="date"' : ""}>
           <div class="week-day-name">${formatWeekday(isoDate)}</div>
           <div class="week-day-date">${formatShortDate(isoDate)}</div>
           <div class="${dayTypeClass}">${escHtml(dayTypeLabel)}</div>
@@ -972,7 +973,8 @@ function renderSlots() {
 
         // Feasibility + slot status classes
         let feasClass = "";
-        if (s.feasibility_status === "infeasible") feasClass = "meal-infeasible";
+        const ausserSaison = (s.missing_ingredients || []).some((m) => m.ausser_saison);
+        if (s.feasibility_status === "infeasible") feasClass = ausserSaison ? "meal-infeasible" : "meal-einkauf";
         else if (s.feasibility_status === "partial") feasClass = "meal-partial";
 
         const slotStatusClass = s.slot_status ? `slot-${s.slot_status}` : "";
@@ -1050,9 +1052,12 @@ function renderSlots() {
                 (m.ausser_saison ? " (außer Saison, wird nicht eingekauft)" : "")
             )
             .join(", ");
+          const titel = ausserSaison
+            ? `${icon("alert-triangle", 14)} <span>${s.missing_ingredients.length} Zutat(en) fehlen</span>`
+            : `${icon("shopping-cart", 14)} <span>Wird eingekauft: ${s.missing_ingredients.length} Zutat(en)</span>`;
           warningHtml = `
-            <div class="missing-ingredients">
-              ${icon("alert-triangle", 14)} <span>${s.missing_ingredients.length} Zutat(en) fehlen</span>
+            <div class="missing-ingredients${ausserSaison ? "" : " missing-einkauf"}">
+              ${titel}
               <div class="missing-details">${items}</div>
             </div>`;
         }

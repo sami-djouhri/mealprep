@@ -83,6 +83,7 @@ class PlanningService:
                 slot, phase,
                 exclude_recipe_ids=used_recipe_ids,
                 day_context=day_context,
+                einkaufen=self._einkaufen(target_date),
             )
             if result:
                 slot.planned_recipe_id = result.selected_recipe_id
@@ -157,7 +158,8 @@ class PlanningService:
         * Gibt der Vorrat fuer eine Mahlzeit nichts her, bleibt sie leer
           (Owner 2026-11-06: der Planer schlaegt nur vor, was da ist).
         """
-        bericht = {"tage": 0, "getauscht": 0, "geleert": 0, "gefuellt": 0, "snacks_entfernt": 0}
+        bericht = {"tage": 0, "getauscht": 0, "geleert": 0, "gefuellt": 0, "snacks_entfernt": 0,
+                   "snacks_getauscht": 0}
         self.lager.schnappschuss_laden(erneuern=True)
         try:
             phase = self.db.execute(
@@ -176,14 +178,22 @@ class PlanningService:
 
             for i in range((bis - ab).days):
                 d = ab + timedelta(days=i)
-                # Automatische Snacks, die der Vorrat nicht mehr hergibt, fallen weg;
-                # der Nachtplan legt neue an, sobald etwas da ist (_maybe_add_snacks).
                 pruefer = self._motor({})
+                tages_ids = {s.planned_recipe_id for s in self._get_local_slots(d) if s.planned_recipe_id}
                 for s in self._get_local_slots(d):
                     if (s.slot_type == "snack" and not s.pinned and s.status != "eaten"
                             and s.planned_recipe_id):
                         r = self.db.get(Recipe, s.planned_recipe_id)
-                        if r is not None and pruefer.wert(r, s, phase) is None:
+                        if r is None or pruefer.wert(r, s, phase) is not None:
+                            continue
+                        ersatz = [c["recipe"] for c in pruefer.score_all_for_slot(
+                                      s, phase, include_infeasible=False, tag_filter="snack")
+                                  if c["recipe"].id not in tages_ids]
+                        if ersatz:
+                            s.planned_recipe_id = ersatz[0].id
+                            tages_ids.add(ersatz[0].id)
+                            bericht["snacks_getauscht"] += 1
+                        elif not (self._einkaufen(d) and pruefer.einkauf_erlaubt(r, s)):
                             self.db.delete(s)
                             bericht["snacks_entfernt"] += 1
                 self.db.flush()
@@ -206,7 +216,7 @@ class PlanningService:
                 nachbarn = self._nachbartage(d)
                 alt_ids, alt_summe, kaputt = self._tag_bewerten(beweglich, reserviert, ctx, phase, nachbarn)
                 neu_ids, neu_summe = self._tag_neu_rechnen(beweglich, reserviert, ctx, phase,
-                                                           fest_ids | nachbarn)
+                                                           fest_ids | nachbarn, alt_ids)
                 tausch = [i for i, (a, n) in enumerate(zip(alt_ids, neu_ids)) if a != n]
                 nehmen = bool(tausch) and (
                     kaputt or neu_summe - alt_summe >= settings.ABSTIMM_MARGE * len(tausch))
@@ -223,11 +233,27 @@ class PlanningService:
                     if rid is not None:
                         self._add_recipe_reservations(reserviert, rid, haushalt.faktor(s))
             self.db.flush()
+            # Reicht ein Tag nach dem Abstimmen nicht ans Tagesziel, kommt ein
+            # Snack dazu, aus dem Vorrat oder zum Einkaufen (E1b).
+            for i in range((bis - ab).days):
+                self._maybe_add_snacks(ab + timedelta(days=i), dict(reserviert), phase)
             for i in range((bis - ab).days):
                 self.update_feasibility(ab + timedelta(days=i))
         finally:
             self.lager.schnappschuss_verwerfen()
         return bericht
+
+    @staticmethod
+    def _einkaufen(d: date) -> bool:
+        """Liegt ``d`` in den sieben Tagen, fuer die eingekauft wird?
+
+        Owner 2026-12-04 (einkaufsliste/RICHTUNG.md, E1 bis E19): mindestens
+        sieben Tage Essen im Haus. Gibt der Vorrat fuer eine Mahlzeit darin
+        nichts her, waehlt der Planer ein Gericht zum Einkaufen, statt sie leer
+        zu lassen; spaeter bleibt es beim Entscheid vom 06.11.
+        """
+        from app.services.tagestakt import heute
+        return d < heute() + timedelta(days=settings.PLAN_HORIZON_DAYS)
 
     def _nachbartage(self, d: date) -> set[int]:
         """Rezepte am Vortag und am Folgetag, die nicht gleich wieder dran sein sollen.
@@ -259,6 +285,10 @@ class PlanningService:
             ids.append(s.planned_recipe_id)
             r = self.db.get(Recipe, s.planned_recipe_id) if s.planned_recipe_id else None
             if r is None:
+                # Leer in den sieben Tagen ist immer eine Luecke (E1): sonst
+                # fuellte sie ein Gericht zum Einkaufen nur, wenn es die Marge
+                # schlaegt, und das schafft es mit dem Einkaufsabzug selten.
+                kaputt = kaputt or self._einkaufen(s.date)
                 continue
             w = motor.wert(r, s, phase, ctx)
             if w is None or r.id in nachbarn:
@@ -271,19 +301,34 @@ class PlanningService:
                 ctx.add_planned(r.nutrition_per_portion)
         return ids, summe, kaputt
 
-    def _tag_neu_rechnen(self, slots, reserviert, ctx, phase, fest_ids):
-        """Wie der Planer den Tag heute waehlen wuerde, ohne etwas zu schreiben."""
+    def _tag_neu_rechnen(self, slots, reserviert, ctx, phase, fest_ids, alt_ids=None):
+        """Wie der Planer den Tag heute waehlen wuerde, ohne etwas zu schreiben.
+
+        Gibt der Vorrat nichts her und stand schon ein Gericht zum Einkaufen
+        da, bleibt es, solange es erlaubt ist (Saison, Nachbartag, ausgeblendet).
+        Sonst sprang die Wahl bei jeder Bestandsaenderung zwischen zwei fast
+        gleich guten Gerichten, und die Einkaufsliste mit ihr.
+        """
         motor, ctx = self._motor(reserviert), copy.deepcopy(ctx)
         ids, summe, benutzt = [], 0.0, set(fest_ids)
-        for s in slots:
-            ergebnis = motor.decide_best_for_slot(s, phase, exclude_recipe_ids=benutzt, day_context=ctx)
+        alt_ids = alt_ids or [None] * len(slots)
+        for s, alt in zip(slots, alt_ids):
+            ergebnis = motor.decide_best_for_slot(s, phase, exclude_recipe_ids=benutzt, day_context=ctx,
+                                                  einkaufen=self._einkaufen(s.date))
             if ergebnis is None:
                 ids.append(None)
                 continue
             rid = ergebnis.selected_recipe_id
+            neu = self.db.get(Recipe, rid)
+            alt_r = self.db.get(Recipe, alt) if alt is not None else None
+            if (alt_r is not None and alt != rid and alt not in benutzt
+                    and not motor._has_required_ingredients(neu, haushalt.faktor(s))
+                    and motor.einkauf_erlaubt(alt_r, s)):
+                rid = alt
             ids.append(rid)
             benutzt.add(rid)
-            summe += ergebnis.score_breakdown[str(rid)].total
+            bd = ergebnis.score_breakdown.get(str(rid))
+            summe += bd.total if bd is not None else 0.0
             r = self.db.get(Recipe, rid)
             motor.reserve_recipe(r, haushalt.faktor(s))
             if r.nutrition_per_portion:
@@ -334,6 +379,7 @@ class PlanningService:
                 slot, phase,
                 exclude_recipe_ids=used_recipe_ids,
                 day_context=day_context,
+                einkaufen=self._einkaufen(target_date),
             )
             if result:
                 slot.planned_recipe_id = result.selected_recipe_id
@@ -371,7 +417,7 @@ class PlanningService:
                     day_nutrition["kcal"] += n.get("kcal", 0)
                     day_nutrition["protein_g"] += n.get("protein_g", 0)
 
-        threshold = settings.SNACK_DEFICIT_THRESHOLD
+        threshold = 1.0 - settings.TAGESZIEL_ANTEIL
         kcal_deficit_pct = 1.0 - (day_nutrition["kcal"] / targets.kcal) if targets.kcal > 0 else 0
         protein_deficit_pct = 1.0 - (day_nutrition["protein_g"] / targets.protein_g) if targets.protein_g > 0 else 0
 
@@ -410,6 +456,16 @@ class PlanningService:
             )
             # Filter out already-used recipes
             candidates = [c for c in candidates if c["recipe"].id not in used_recipe_ids]
+            if not candidates and self._einkaufen(target_date):
+                # Gibt der Vorrat keinen Snack her, einer zum Einkaufen (E1b).
+                wahl = engine.einkauf_wahl(
+                    snack_slot, phase,
+                    [c["recipe"] for c in engine.score_all_for_slot(
+                        snack_slot, phase, day_context=day_context, tag_filter="snack")
+                     if c["recipe"].id not in used_recipe_ids],
+                    day_context)
+                if wahl is not None:
+                    candidates = [{"recipe": self.db.get(Recipe, wahl.selected_recipe_id)}]
 
             if not candidates:
                 # No suitable snack found, remove the empty slot

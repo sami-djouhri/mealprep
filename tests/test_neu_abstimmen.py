@@ -82,15 +82,61 @@ def test_festgesteckt_und_heute_bleiben(db, mock_lager):
     assert bericht["getauscht"] == 0
 
 
-def test_ohne_vorrat_wird_der_tag_geleert(db, mock_lager):
-    """Owner 2026-11-06: der Planer schlaegt nur vor, was da ist."""
-    alt, _ = _zwei_rezepte(db, mock_lager)
+def test_ohne_vorrat_bleibt_das_gericht_zum_einkaufen(db, mock_lager):
+    """Owner 2026-12-04 (E5) hebt 2026-11-06 fuer die sieben Tage auf: gibt der
+    Vorrat nichts her, bleibt das Gericht stehen und wird eingekauft. Auch wenn
+    ein anderes ebenso fehlt, springt die Wahl nicht."""
+    alt, neu = _zwei_rezepte(db, mock_lager)
     mock_lager.set_stock(1, "g", 0)
     mock_lager.set_stock(2, "g", 0)
+    db.add(UserProfile(probier_pro_woche=1))
+    db.add(VorliebeUrteil(ziel="rezept", art="kenne_nicht", a_id=neu.id))
     s = _slot(db, MORGEN, alt)
     bericht = _abstimmen(db, mock_lager)
-    assert s.planned_recipe_id is None
-    assert bericht["geleert"] == 1
+    assert s.planned_recipe_id == alt.id
+    assert bericht["geleert"] == 0 and bericht["getauscht"] == 0
+
+
+def test_leere_mahlzeit_wird_zum_einkaufen_gefuellt(db, mock_lager):
+    _zwei_rezepte(db, mock_lager)
+    mock_lager.set_stock(1, "g", 0)
+    mock_lager.set_stock(2, "g", 0)
+    s = MealSlot(date=MORGEN, slot_type="lunch", status="planned")
+    db.add(s)
+    db.flush()
+    bericht = _abstimmen(db, mock_lager)
+    assert s.planned_recipe_id is not None
+    assert s.feasibility_status == "infeasible"  # die Woche zeigt: wird eingekauft
+    assert bericht["gefuellt"] == 1
+
+
+def test_einkauf_waehlt_kein_gericht_ausser_saison(db, mock_lager):
+    alt, neu = _zwei_rezepte(db, mock_lager)
+    mock_lager.set_stock(1, "g", 0)
+    mock_lager.set_stock(2, "g", 0)
+    nudeln = db.get(Ingredient, db.get(Recipe, neu.id).ingredients[0].ingredient_id)
+    nudeln.saison = [m for m in range(1, 13) if m != MORGEN.month]
+    s = MealSlot(date=MORGEN, slot_type="lunch", status="planned")
+    db.add(s)
+    db.flush()
+    _abstimmen(db, mock_lager)
+    assert s.planned_recipe_id == alt.id
+
+
+def test_einkauf_bevorzugt_was_der_vorrat_zum_teil_deckt(db, mock_lager):
+    reis, nudeln = _zutat(db, "Reis", 1), _zutat(db, "Nudeln", 2)
+    tofu = _zutat(db, "Tofu", 3)
+    halb = _rezept(db, "Reis mit Tofu", reis)
+    db.add(RecipeIngredient(recipe_id=halb.id, ingredient_id=tofu.id, amount=100, unit="g"))
+    leer = _rezept(db, "Nudeln mit Tofu", nudeln)
+    db.add(RecipeIngredient(recipe_id=leer.id, ingredient_id=tofu.id, amount=100, unit="g"))
+    db.flush()
+    mock_lager.set_stock(1, "g", 500)  # Reis da, Tofu und Nudeln nicht
+    s = MealSlot(date=MORGEN, slot_type="lunch", status="planned")
+    db.add(s)
+    db.flush()
+    _abstimmen(db, mock_lager)
+    assert s.planned_recipe_id == halb.id
 
 
 def test_frueherer_tag_verbraucht_den_vorrat_zuerst(db, mock_lager):
@@ -152,13 +198,65 @@ def test_automatisch_verknuepft_nur_eindeutiges(db, mock_lager):
     assert (tomaten.lager_product_id, paprika.lager_product_id) == (None, None)
 
 
-def test_nicht_machbarer_auto_snack_faellt_weg(db, mock_lager):
-    alt, _ = _zwei_rezepte(db, mock_lager)
-    mock_lager.set_stock(1, "g", 0)
+def _snack_rezept(db, name, zutat):
+    r = _rezept(db, name, zutat)
+    r.tags = ["snack"]
+    db.flush()
+    return r
+
+
+def test_nicht_machbarer_auto_snack_wird_getauscht(db, mock_lager):
+    reis, nudeln = _zutat(db, "Reis", 1), _zutat(db, "Nudeln", 2)
+    alt, neu = _snack_rezept(db, "Reiswaffel", reis), _snack_rezept(db, "Nudelchips", nudeln)
+    mock_lager.set_stock(2, "g", 500)
+    snack = MealSlot(date=MORGEN, slot_type="snack", status="planned", planned_recipe_id=alt.id)
+    db.add(snack)
+    db.flush()
+    bericht = _abstimmen(db, mock_lager)
+    assert snack.planned_recipe_id == neu.id and bericht["snacks_getauscht"] == 1
+
+
+def test_nicht_machbarer_auto_snack_bleibt_zum_einkaufen(db, mock_lager):
+    reis = _zutat(db, "Reis", 1)
+    alt = _snack_rezept(db, "Reiswaffel", reis)
     snack = MealSlot(date=MORGEN, slot_type="snack", status="planned", planned_recipe_id=alt.id)
     fest = MealSlot(date=MORGEN, slot_type="snack", status="planned", planned_recipe_id=alt.id, pinned=True)
     db.add_all([snack, fest])
     db.flush()
     bericht = _abstimmen(db, mock_lager)
-    assert bericht["snacks_entfernt"] == 1
-    assert db.get(MealSlot, snack.id) is None and db.get(MealSlot, fest.id) is not None
+    assert bericht["snacks_entfernt"] == 0
+    assert db.get(MealSlot, snack.id).planned_recipe_id == alt.id
+
+
+def test_snack_ausser_saison_ohne_vorrat_faellt_weg(db, mock_lager):
+    reis = _zutat(db, "Reis", 1)
+    reis.saison = [m for m in range(1, 13) if m != MORGEN.month]
+    alt = _snack_rezept(db, "Reiswaffel", reis)
+    snack = MealSlot(date=MORGEN, slot_type="snack", status="planned", planned_recipe_id=alt.id)
+    db.add(snack)
+    db.flush()
+    bericht = _abstimmen(db, mock_lager)
+    assert bericht["snacks_entfernt"] == 1 and db.get(MealSlot, snack.id) is None
+
+
+class _KeinKalender:
+    def needs_packed_lunch(self, tag):
+        return False
+
+
+def test_nachtplan_fuellt_die_woche_auch_ohne_vorrat(db, mock_lager):
+    """plan_range: jede Hauptmahlzeit der sieben Tage bekommt ein Gericht,
+    danach (Tag acht) bleibt es beim Entscheid vom 06.11."""
+    _zwei_rezepte(db, mock_lager)
+    mock_lager.set_stock(1, "g", 0)
+    mock_lager.set_stock(2, "g", 0)
+    for r in db.query(Recipe).all():
+        r.tags = ["fruehstueck", "mittagessen", "abendessen"]
+    db.flush()
+    svc = PlanningService(db, mock_lager, _KeinKalender())
+    svc.plan_range(HEUTE, 8)
+    woche = [s for s in db.query(MealSlot).all() if s.slot_type != "snack"]
+    drin = [s for s in woche if s.date < HEUTE + timedelta(days=7)]
+    danach = [s for s in woche if s.date == HEUTE + timedelta(days=7)]
+    assert drin and all(s.planned_recipe_id for s in drin)
+    assert danach and not any(s.planned_recipe_id for s in danach)

@@ -6,6 +6,9 @@ Dienst ``einkaufsliste`` aufgegangen (Entscheid). Hier bleibt:
 * ``GET /api/einkauf/fehlend``: was den geplanten Gerichten der naechsten Tage
   fehlt, gegen den Lager-Bestand gerechnet, ohne etwas zu speichern. Liest die
   Einkaufsliste im Namen des Mandanten (signierter X-Saganta-Sub).
+* ``GET /api/einkauf/sieben-tage``: sieben Tage Essen im Haus (Owner
+  2026-12-04): gedeckt bis wann, Stand je Tag, was fehlt mit Marke
+  (app/services/sieben_tage.py).
 * ``/shopping/current/view``: alte Adresse aus Navigation und Lesezeichen,
   leitet auf die Einkaufsliste um.
 """
@@ -20,7 +23,8 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.db import get_db
 from app.models import Ingredient
-from app.services.lager_adapter import LagerUnavailable
+from app.services import sieben_tage, tagestakt
+from app.services.lager_adapter import LagerAdapter, LagerUnavailable
 from app.services.shopping import ShoppingService
 
 router = APIRouter(tags=["shopping"])
@@ -68,6 +72,14 @@ def fehlende_zutaten(tage: int = Query(7, ge=1, le=30),
         })
     return {"tage": tage, "von": heute.isoformat(), "nur_gewaehlt": nur_gewaehlt,
             "zutaten": zutaten, "ausser_saison": nicht_kaufen}
+
+
+@router.get("/api/einkauf/sieben-tage")
+def sieben_tage_essen(db: Session = Depends(get_db)):
+    try:
+        return sieben_tage.rechnen(db, LagerAdapter(), tagestakt.heute())
+    except LagerUnavailable as exc:
+        raise HTTPException(503, str(exc)) from exc
 
 
 @router.get("/shopping/current/view", include_in_schema=False)

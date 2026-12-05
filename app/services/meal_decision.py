@@ -82,7 +82,10 @@ class MealDecisionEngine:
         phase: GoalPhase | None,
         exclude_recipe_ids: set[int] | None = None,
         day_context: DayNutritionContext | None = None,
+        einkaufen: bool = False,
     ) -> DecisionResult | None:
+        """``einkaufen``: gibt der Vorrat nichts her, ein Gericht waehlen, fuer
+        das eingekauft wird (sieben Tage Essen im Haus, ``einkauf_wahl``)."""
         recipes = self._load_candidates()
         if not recipes:
             return None
@@ -115,6 +118,8 @@ class MealDecisionEngine:
                 feasible.append(r)
         if not feasible:
             if self.lager.schnappschuss_laden():
+                if einkaufen:
+                    return self.einkauf_wahl(slot, phase, candidates, day_context)
                 return None
             feasible = candidates
 
@@ -143,6 +148,64 @@ class MealDecisionEngine:
             alternatives=alternatives,
             explanation=explanation,
             score_breakdown=breakdown,
+        )
+
+    def fehlanteil(self, recipe: Recipe, faktor: int = 1) -> float:
+        """Anteil der Pflichtzutaten (ohne Grundvorrat), die der Vorrat nicht deckt."""
+        pflicht = [ri for ri in recipe.ingredients if not ri.optional_bool and ri.ingredient
+                   and (ri.ingredient.category or "") not in GRUNDVORRAT]
+        if not pflicht:
+            return 0.0
+        fehlt = sum(
+            1 for ri in pflicht
+            if not ri.ingredient.lager_product_id
+            or self._get_available_cached(ri.ingredient.lager_product_id, ri.unit,
+                                          ri.ingredient.stueck_g) < ri.amount * faktor - 0.001
+        )
+        return fehlt / len(pflicht)
+
+    def einkauf_erlaubt(self, recipe: Recipe, slot: MealSlot) -> bool:
+        """Darf der Planer dieses Gericht fuer ``slot`` einkaufen lassen?
+
+        Nicht, wenn ihm eine Zutat fehlt, die am Essenstag ausser Saison ist
+        (E19), und nicht, wenn es ausgeblendet, ausgeschlossen oder in dieser
+        Kueche nicht machbar ist (``_load_candidates``)."""
+        if recipe.id not in {r.id for r in self._load_candidates()}:
+            return False
+        faktor = haushalt.faktor(slot)
+        return not any(m["ausser_saison"]
+                       for m in self._get_missing_ingredients(recipe, faktor, slot.date))
+
+    def einkauf_wahl(self, slot: MealSlot, phase: GoalPhase | None, candidates: list[Recipe],
+                     day_context: DayNutritionContext | None = None) -> DecisionResult | None:
+        """Das beste Gericht, fuer das eingekauft wird (Owner 2026-12-04, E5).
+
+        Bewertet wie jede Wahl, abzueglich ``EINKAUF_STRAFE`` mal dem Anteil
+        fehlender Zutaten: was der Vorrat zum Teil deckt, gewinnt, und bald
+        Ablaufendes zieht ueber die MHD-Wertung mit. Gerichte mit fehlender
+        Zutat ausser Saison waehlt die Auffuellung nie (E19).
+        """
+        faktor = haushalt.faktor(slot)
+        erlaubt = [r for r in candidates
+                   if not any(m["ausser_saison"]
+                              for m in self._get_missing_ingredients(r, faktor, slot.date))]
+        if not erlaubt:
+            return None
+        weights = self._gewichte(phase)
+        max_cook = (slot.constraints or {}).get("max_cook_time", settings.DEFAULT_MAX_COOK_TIME_MIN)
+        bewertet = []
+        for r in erlaubt:
+            bd = self._bewertung(r, slot, weights, max_cook, day_context, False)
+            bd.total = round(bd.total - settings.EINKAUF_STRAFE * self.fehlanteil(r, faktor), 4)
+            bewertet.append((r, bd))
+        bewertet.sort(key=lambda x: (-x[1].total, x[0].id))
+        best, best_bd = bewertet[0]
+        return DecisionResult(
+            selected_recipe_id=best.id,
+            selected_recipe_name=best.name,
+            alternatives=[r.id for r, _ in bewertet[1:3]],
+            explanation=["Wird eingekauft: der Vorrat gibt für diese Mahlzeit nichts her."],
+            score_breakdown={str(r.id): bd for r, bd in bewertet},
         )
 
     def _bewertung(self, r: Recipe, slot: MealSlot, weights: dict[str, float], max_cook: int,
