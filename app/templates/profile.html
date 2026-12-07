@@ -1,0 +1,323 @@
+{% extends "base.html" %}
+{% block title %}Profil{% endblock %}
+{% block content %}
+<h1>Profil</h1>
+
+{% if flash %}
+<div class="flash meldung{% if flash_art == 'fehler' %} meldung-fehler{% else %} meldung-erfolg{% endif %}" role="{% if flash_art == 'fehler' %}alert{% else %}status{% endif %}">{{ flash }}</div>
+{% endif %}
+
+{% if targets %}
+<div class="goal-hero">
+  <span class="goal-phase-badge {{ goal_phase_class }}">{{ goal_phase_label }}</span>
+  <div class="goal-statement">{{ goal_statement }}</div>
+  <p style="font-size:0.85rem;color:var(--fg-muted);margin-bottom:0.75rem">{{ deficit_or_surplus }}</p>
+  {% if ziel_widerspruch %}
+  <div class="phase-widerspruch" role="status">{{ ziel_widerspruch }} Die Phase gilt; passe das Zielgewicht an oder schalte die Phase um.</div>
+  {% endif %}
+  <form method="post" action="/profil/phase" class="phasen-schalter" aria-label="Phase umschalten">
+    {% for wert, name in [("defizit", "Defizit"), ("halten", "Halten"), ("aufbau", "Aufbau")] %}
+    <button type="submit" name="richtung" value="{{ wert }}"
+      class="{{ '' if ziel_quelle == 'phase' and ziel_richtung == wert else 'btn-secondary' }}"
+      aria-pressed="{{ 'true' if ziel_quelle == 'phase' and ziel_richtung == wert else 'false' }}">{{ name }}</button>
+    {% endfor %}
+  </form>
+  <p class="phasen-quelle">
+    {% if ziel_quelle == 'phase' %}Phase seit {{ ziel_phase_seit.strftime('%d.%m.%Y') }}.
+    {% else %}Keine Phase gewählt, die Richtung kommt aus dem Zielgewicht.{% endif %}
+  </p>
+  <div class="macro-split-bar">
+    <div class="macro-split-segment macro-split-protein" style="width:{{ protein_pct }}%">{{ protein_pct }}%</div>
+    <div class="macro-split-segment macro-split-carbs" style="width:{{ carbs_pct }}%">{{ carbs_pct }}%</div>
+    <div class="macro-split-segment macro-split-fat" style="width:{{ fat_pct }}%">{{ fat_pct }}%</div>
+  </div>
+  <div class="macro-split-legend">
+    <span class="legend-protein">Protein {{ targets.protein_g | round(0) | int }}g</span>
+    <span class="legend-carbs">Kohlenhydrate {{ targets.carbs_g | round(0) | int }}g</span>
+    <span class="legend-fat">Fett {{ targets.fat_g | round(0) | int }}g</span>
+  </div>
+</div>
+{% endif %}
+
+<form method="post" action="/profil/koerperdaten">
+<section>
+  <h2>Körperdaten</h2>
+  <div class="glass-card">
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.75rem;">
+      <div>
+        <label for="height_cm">Größe (cm)</label>
+        <input type="number" id="height_cm" name="height_cm" step="0.1" min="100" max="250" value="{{ '%g' % profile.height_cm }}" required>
+      </div>
+      <div>
+        <label for="weight_kg">Gewicht (kg)</label>
+        <input type="number" id="weight_kg" name="weight_kg" step="0.1" min="30" max="300" value="{{ '%g' % profile.weight_kg }}" required>
+      </div>
+      <div>
+        <label for="sex">Geschlecht</label>
+        <select id="sex" name="sex">
+          <option value="male" {{ "selected" if profile.sex == "male" }}>Männlich</option>
+          <option value="female" {{ "selected" if profile.sex == "female" }}>Weiblich</option>
+        </select>
+      </div>
+      <div>
+        <label for="birth_date">Geburtsdatum</label>
+        <input type="date" id="birth_date" name="birth_date" value="{{ profile.birth_date.isoformat() if profile.birth_date else '' }}">
+      </div>
+      <div>
+        <label for="body_fat_pct">Körperfett (%)</label>
+        <input type="number" id="body_fat_pct" name="body_fat_pct" step="0.1" min="1" max="60" value="{{ '%g' % profile.body_fat_pct if profile.body_fat_pct is not none else '' }}" placeholder="optional">
+      </div>
+      <div>
+        <label for="waist_cm">Taillenumfang (cm)</label>
+        <input type="number" id="waist_cm" name="waist_cm" step="0.1" min="40" max="200" value="{{ '%g' % profile.waist_cm if profile.waist_cm is not none else '' }}" placeholder="optional">
+      </div>
+      <div>
+        <label for="activity_level">Aktivitätslevel</label>
+        <select id="activity_level" name="activity_level">
+          <option value="sedentary" {{ "selected" if profile.activity_level == "sedentary" }}>Sitzend (1.2)</option>
+          <option value="light" {{ "selected" if profile.activity_level == "light" }}>Leicht aktiv (1.375)</option>
+          <option value="moderate" {{ "selected" if profile.activity_level == "moderate" }}>Moderat (1.55)</option>
+          <option value="active" {{ "selected" if profile.activity_level == "active" }}>Aktiv (1.725)</option>
+          <option value="very_active" {{ "selected" if profile.activity_level == "very_active" }}>Sehr aktiv (1.9)</option>
+        </select>
+      </div>
+      <div>
+        <label for="target_weight_kg">Zielgewicht (kg)</label>
+        <input type="number" id="target_weight_kg" name="target_weight_kg" step="0.1" min="30" max="300" value="{{ '%g' % profile.target_weight_kg if profile.target_weight_kg is not none else '' }}" placeholder="optional">
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>Energiebedarf</h2>
+  <dl class="profile-grid">
+    <dt>BMR (Grundumsatz)</dt><dd>{{ bmr | round | int }} kcal</dd>
+    <dt>TDEE (Gesamtumsatz)</dt><dd>{{ tdee | round | int }} kcal</dd>
+  </dl>
+</section>
+
+{% if targets %}
+<section>
+  <h2>Tagesziele</h2>
+  <div class="targets-grid">
+    <div class="target-box">
+      <div class="value">{{ targets.kcal | round(0) | int }}</div>
+      <div class="label">kcal</div>
+    </div>
+    <div class="target-box">
+      <div class="value">{{ targets.protein_g | round(0) | int }}</div>
+      <div class="label">Protein (g)</div>
+    </div>
+    <div class="target-box">
+      <div class="value">{{ targets.carbs_g | round(0) | int }}</div>
+      <div class="label">Kohlenhydrate (g)</div>
+    </div>
+    <div class="target-box">
+      <div class="value">{{ targets.fat_g | round(0) | int }}</div>
+      <div class="label">Fett (g)</div>
+    </div>
+    <div class="target-box">
+      <div class="value">{{ targets.fiber_g | round(0) | int }}</div>
+      <div class="label">Ballaststoffe (g)</div>
+    </div>
+  </div>
+  <div class="glass-card" style="margin-top:0.75rem">
+    <label for="kcal_target_override">kcal-Ziel überschreiben</label>
+    <input type="number" id="kcal_target_override" name="kcal_target_override" min="800" max="8000" value="{{ profile.kcal_target_override if profile.kcal_target_override is not none else '' }}" placeholder="leer = automatisch aus TDEE">
+    <p style="font-size:0.78rem;color:var(--fg-muted);margin-top:-0.5rem">Wenn gesetzt, wird dieses kcal-Ziel statt des berechneten TDEE-Werts verwendet. Protein/Kohlenhydrate/Fett werden entsprechend angepasst.</p>
+  </div>
+</section>
+{% endif %}
+
+<button type="submit" style="margin-bottom:1.5rem">Profil speichern</button>
+</form>
+
+{% macro geraet_kachel(g, neu=false) %}
+      <label class="geraet-kachel{{ ' hat' if g.hat }}{{ ' ist-neu' if neu }}"{% if g.beschreibung %} title="{{ g.beschreibung }}"{% endif %}>
+        <input type="checkbox" name="habe[]" value="{{ g.name }}" {{ 'checked' if g.hat }}
+               onchange="this.closest('label').classList.toggle('hat', this.checked)">
+        <input type="hidden" name="gezeigt[]" value="{{ g.name }}">
+        <span class="geraet-haken" aria-hidden="true"></span>
+        <span class="geraet-text">
+          <span class="geraet-name">{{ g.name }}</span>
+          <span class="geraet-zusatz">
+            {%- if not g.hat and g.gewinn %}<span class="geraet-gewinn">+{{ g.gewinn }} Rezept{{ 'e' if g.gewinn != 1 }}</span>
+            {%- elif not g.hat and g.ersatz %}{{ g.ersatz | join(", ") }} reicht
+            {%- elif g.rezepte %}in {{ g.rezepte }} Rezept{{ 'en' if g.rezepte != 1 }}
+            {%- else %}in keinem Rezept{% endif -%}
+          </span>
+        </span>
+      </label>
+{% endmacro %}
+<section id="kueche" class="kueche">
+  <div class="kueche-kopf">
+    <h2>Meine Küche</h2>
+    {% set anteil = (100 * kueche_machbar / kueche_rezepte) | round | int if kueche_rezepte else 0 %}
+    <div class="kueche-stand" aria-label="{{ kueche_machbar }} von {{ kueche_rezepte }} Rezepten gehen mit deiner Küche">
+      <span class="kueche-zahl"><b>{{ kueche_machbar }}</b> von {{ kueche_rezepte }} Rezepten möglich</span>
+      <span class="kueche-balken"><span style="width:{{ anteil }}%"></span></span>
+    </div>
+  </div>
+  <p class="kueche-erklaerung">Hake an, was du hast. Geplant und vorgeschlagen wird nur, was damit geht; ein Ersatz zählt mit (Messer statt Sparschäler). Bei fehlenden Geräten steht, wie viele Rezepte sie allein freischalten würden.</p>
+  <form method="post" action="/profil/geraete">
+    {% if kueche_neu %}
+    <div class="kueche-neu">
+      <h3>Neu im Katalog</h3>
+      <p>Kam mit neuen Rezepten dazu und gilt als nicht vorhanden, bis du es einträgst.</p>
+      <div class="geraete-raster">
+      {% for g in kueche_neu %}{{ geraet_kachel(g, true) }}{% endfor %}
+      </div>
+    </div>
+    {% endif %}
+    {% if kueche_weitere %}
+    <h3 class="kueche-rubrik">Geräte</h3>
+    <div class="geraete-raster">
+      {% for g in kueche_weitere %}{{ geraet_kachel(g) }}{% endfor %}
+    </div>
+    {% endif %}
+    {% if kueche_grund %}
+    {% set grund_da = kueche_grund | selectattr("hat") | list | length %}
+    <details class="kueche-grund"{% if grund_da < kueche_grund | length %} open{% endif %}>
+      <summary>Grundausstattung <span>{{ grund_da }} von {{ kueche_grund | length }} vorhanden</span></summary>
+      <div class="geraete-raster">
+        {% for g in kueche_grund %}{{ geraet_kachel(g) }}{% endfor %}
+      </div>
+    </details>
+    {% endif %}
+    <div class="kueche-fuss">
+      <button type="submit">Küche speichern</button>
+      <a class="btn-secondary" href="/rezepte">Passende Rezepte ansehen</a>
+    </div>
+  </form>
+</section>
+
+<section>
+  <h2>Haushalt</h2>
+  <p style="color:var(--fg-muted);margin-bottom:0.75rem">Für wie viele gekocht wird. Lager, Machbarkeit und Einkaufsliste rechnen mit allen, die mitessen; deine Makros zählen nur deine Portion. Einzelne Mahlzeiten lassen sich im Plan umstellen.</p>
+  <form method="post" action="/profil/haushalt" class="glass-card">
+    <label for="haushalt_personen">Personen im Haushalt</label>
+    <input type="number" id="haushalt_personen" name="haushalt_personen" min="1" max="8" value="{{ profile.haushalt_personen or 1 }}">
+    {% for typ, name, regel in haushalt_mahlzeiten %}
+    <label for="zu_zweit_{{ typ }}">{{ name }}</label>
+    <select id="zu_zweit_{{ typ }}" name="zu_zweit_{{ typ }}">
+      <option value="immer" {{ 'selected' if regel == 'immer' }}>für alle</option>
+      <option value="ohne_mitnahme" {{ 'selected' if regel == 'ohne_mitnahme' }}>für alle, außer an Arbeitstagen mit Mitnahme</option>
+      <option value="nie" {{ 'selected' if regel == 'nie' }}>nur für mich</option>
+    </select>
+    {% endfor %}
+    <button type="submit" style="margin-top:0.75rem">Haushalt speichern</button>
+  </form>
+</section>
+
+<section>
+  <h2>Mal probieren</h2>
+  <p style="color:var(--fg-muted);margin-bottom:0.75rem">Gerichte, bei denen du im Duell „kenn ich nicht“ gewählt hast, streut der Planer ab und zu ein, wenn der Vorrat reicht. 0 schaltet das ab.</p>
+  <form method="post" action="/profil/probieren" class="glass-card">
+    <label for="probier_pro_woche">Unbekannte Gerichte je Woche: <output id="probier_wert">{{ profile.probier_pro_woche }}</output></label>
+    <input type="range" id="probier_pro_woche" name="probier_pro_woche" min="0" max="7" value="{{ profile.probier_pro_woche }}"
+           oninput="document.getElementById('probier_wert').textContent = this.value">
+    <button type="submit" style="margin-top:0.75rem">Speichern</button>
+  </form>
+  {% if probierliste %}
+  <p style="margin-top:0.75rem">Auf der Liste: {{ probierliste | join(", ") }}</p>
+  {% else %}
+  <p style="color:var(--fg-muted);margin-top:0.75rem">Noch nichts auf der Liste.</p>
+  {% endif %}
+</section>
+
+<section>
+  <h2>Ausgeschlossene Zutaten</h2>
+  <p style="color:var(--fg-muted);margin-bottom:0.75rem">Rezepte mit diesen Zutaten werden weder angezeigt noch geplant.</p>
+  <form method="post" action="/profil/ausschluesse">
+    <div id="excluded-tags" style="display:flex;flex-wrap:wrap;gap:0.5rem;margin-bottom:0.75rem">
+      {% for ing in all_ingredients %}
+        {% if ing.id in profile.excluded_ingredient_ids %}
+        <label class="filter-chip active" style="cursor:pointer">
+          <input type="checkbox" name="excluded_ids[]" value="{{ ing.id }}" checked style="display:none">
+          <span>{{ ing.name_canonical }}</span>
+          <button type="button" class="chip-remove" data-id="{{ ing.id }}" data-name="{{ ing.name_canonical }}" aria-label="{{ ing.name_canonical }} wieder zulassen">&times;</button>
+        </label>
+        {% endif %}
+      {% endfor %}
+    </div>
+
+    <div style="display:flex;gap:0.5rem;align-items:end;margin-bottom:1rem">
+      <div style="flex:1">
+        <label for="add-exclusion">Zutat ausschließen</label>
+        <select id="add-exclusion">
+          <option value="">-- wählen --</option>
+          {% for ing in all_ingredients %}
+            {% if ing.id not in profile.excluded_ingredient_ids %}
+            <option value="{{ ing.id }}">{{ ing.name_canonical }}</option>
+            {% endif %}
+          {% endfor %}
+        </select>
+      </div>
+      <button type="button" class="btn-secondary" onclick="addExclusion()">Hinzufügen</button>
+    </div>
+
+    <button type="submit">Ausschlüsse speichern</button>
+  </form>
+</section>
+
+<script>
+function addExclusion() {
+  var sel = document.getElementById('add-exclusion');
+  var id = sel.value;
+  var name = sel.options[sel.selectedIndex].text;
+  if (!id) return;
+
+  // Nur DOM-Knoten und textContent, kein innerHTML: der Name kann aus Open
+  //   Food Facts stammen (Lager-Scan, Lager-Abgleich), und dort schreibt jeder.
+  //   `option.text` ist schon entschluesselt, aus `&lt;img onerror&gt;` wird
+  //   hier wieder echtes Markup. Ein Apostroph im Namen brach ausserdem das
+  //   alte Inline-onclick, und die Zutat kam nicht in die Auswahl zurueck.
+  var container = document.getElementById('excluded-tags');
+  var label = document.createElement('label');
+  label.className = 'filter-chip active';
+  label.style.cursor = 'pointer';
+  var feld = document.createElement('input');
+  feld.type = 'checkbox';
+  feld.name = 'excluded_ids[]';
+  feld.value = id;
+  feld.checked = true;
+  feld.style.display = 'none';
+  var text = document.createElement('span');
+  text.textContent = name;
+  var weg = document.createElement('button');
+  weg.type = 'button';
+  weg.className = 'chip-remove';
+  weg.dataset.id = id;
+  weg.dataset.name = name;
+  weg.setAttribute('aria-label', name + ' wieder zulassen');
+  weg.textContent = '\u00d7';
+  label.append(feld, text, weg);
+  container.appendChild(label);
+
+  // Remove from dropdown
+  sel.remove(sel.selectedIndex);
+  sel.value = '';
+}
+
+// Ein Kreuz, ob vom Server gerendert oder eben angelegt: die Zutat geht
+// zurueck in die Auswahl (vorher nur bei den eben angelegten).
+document.getElementById('excluded-tags').addEventListener('click', function (e) {
+  var weg = e.target.closest('.chip-remove');
+  if (!weg) return;
+  e.preventDefault();
+  weg.closest('label').remove();
+  restoreOption(weg.dataset.id, weg.dataset.name);
+});
+
+function restoreOption(id, name) {
+  var sel = document.getElementById('add-exclusion');
+  var opt = document.createElement('option');
+  opt.value = id;
+  opt.textContent = name;
+  sel.appendChild(opt);
+}
+</script>
+
+<p><a href="/" class="zurueck-link">Zurück zum Dashboard</a></p>
+{% endblock %}

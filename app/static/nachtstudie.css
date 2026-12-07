@@ -1,0 +1,93 @@
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('./jetbrains-mono-600.ttf') format('truetype');
+}
+
+:root {
+  color-scheme: dark;
+
+  /* Rollen, Werte aus --dunkel-* */
+  --saganta-surface: #0a0907;
+  --saganta-surface-rgb: 10 9 7;
+  --saganta-surface-2: #16130f;
+  --saganta-surface-2-rgb: 22 19 15;
+  --saganta-text: #fbf3e6;
+  --saganta-text-rgb: 251 243 230;
+  --saganta-muted: #c2b6a2;
+  --saganta-muted-rgb: 194 182 162;
+  --saganta-border: #2a251d;
+  --saganta-border-rgb: 42 37 29;
+  --saganta-border-stark: #6e6350;
+  --saganta-border-stark-rgb: 110 99 80;
+  --saganta-focus: #ffb000;
+  --saganta-focus-rgb: 255 176 0;
+  --saganta-surface-hover: #201c16;
+  --saganta-surface-hover-rgb: 32 28 22;
+  --saganta-surface-sunken: #050403;
+  --saganta-surface-sunken-rgb: 5 4 3;
+  --saganta-text-dim: #948a78;
+  --saganta-text-dim-rgb: 148 138 120;
+  --saganta-erfolg: #8fe3a0;
+  --saganta-erfolg-rgb: 143 227 160;
+  --saganta-info: #c2b6a2;
+  --saganta-info-rgb: 194 182 162;
+  --saganta-warnung: #ffe14d;
+  --saganta-warnung-rgb: 255 225 77;
+  --saganta-fehler: #ff5a4e;
+  --saganta-fehler-rgb: 255 90 78;
+  --saganta-akzent: #ffb000;
+  --saganta-akzent-rgb: 255 176 0;
+  --saganta-akzent-stark: #ffe066;
+  --saganta-akzent-stark-rgb: 255 224 102;
+  --saganta-kupfer: #ff7a00;
+  --saganta-kupfer-rgb: 255 122 0;
+  --saganta-kat-1: #7aa2ff;
+  --saganta-kat-1-rgb: 122 162 255;
+  --saganta-kat-2: #e0956b;
+  --saganta-kat-2-rgb: 224 149 107;
+  --saganta-kat-3: #4fd1c5;
+  --saganta-kat-3-rgb: 79 209 197;
+  --saganta-kat-4: #f178c8;
+  --saganta-kat-4-rgb: 241 120 200;
+  --saganta-kat-5: #b5c76a;
+  --saganta-kat-5-rgb: 181 199 106;
+  --saganta-kat-6: #b48cff;
+  --saganta-kat-6-rgb: 180 140 255;
+  --saganta-kat-7: #6cc6f0;
+  --saganta-kat-7-rgb: 108 198 240;
+  --saganta-kat-8: #ff8fa3;
+  --saganta-kat-8-rgb: 255 143 163;
+
+  /* Messing-Skala: als FLAECHE gedacht, als Text nur `--saganta-akzent` */
+  --saganta-messing-50: #fff8e1;
+  --saganta-messing-100: #ffefb8;
+  --saganta-messing-200: #ffe58a;
+  --saganta-messing-300: #ffe066;
+  --saganta-messing-400: #ffc533;
+  --saganta-messing-500: #ffb000;
+  --saganta-messing-600: #ff9500;
+  --saganta-messing-700: #ff7a00;
+  --saganta-messing-800: #b35500;
+  --saganta-messing-900: #7a3a00;
+  --saganta-auf-messing: #140b00;
+
+  /* Bewegung */
+  --saganta-ease: cubic-bezier(0.4, 0, 0.2, 1);
+  --saganta-motion-fast: 120ms;
+  --saganta-motion-base: 200ms;
+  --saganta-motion-slow: 320ms;
+
+  /* Licht des Warmen Schwarz: Verlauf fuer Titel und Hauptknopf, Nebel als
+     Bildliste ueber der Grundfarbe (`background: var(--saganta-nebel), ...`) */
+  --saganta-verlauf: linear-gradient(90deg, #ffe066, #ffb000 45%, #ff7a00);
+  --saganta-nebel: radial-gradient(ellipse 80% 40% at 50% -8%, rgb(255 176 0 / 0.15), transparent 70%), radial-gradient(ellipse 70% 35% at 50% 110%, rgb(255 122 0 / 0.1), transparent 70%), radial-gradient(ellipse at center, transparent 55%, rgb(0 0 0 / 0.45));
+
+  /* Schrift: Inter legt jeder Dienst selbst ab (OFL); JetBrains Mono 600
+     schreibt dieses Werkzeug neben die Kopie (siehe @font-face oben) */
+  --saganta-schrift: 'Inter Variable', Inter, ui-sans-serif, system-ui, sans-serif;
+  --saganta-schrift-mono: 'JetBrains Mono', ui-monospace, monospace;
+}

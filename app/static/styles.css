@@ -1,0 +1,3765 @@
+
+@import url('nachtstudie.css');
+@import url('saganta-bausteine.css');
+@import url('schriften.css');
+
+:root {
+  /* ---- Nacht (Vorgabe) ---- */
+  /* Grund und Schrift aus der Nachtstudie. Der Verlauf ist weg: drei gleiche
+     Werte, damit die Stellen, die ihn noch nennen, ruhig bleiben. */
+  --bg-start: var(--saganta-surface);
+  --bg-mid: var(--saganta-surface);
+  --bg-end: var(--saganta-surface);
+  --fg: var(--saganta-text);
+  --fg-muted: var(--saganta-muted);
+  --fg-subtle: var(--saganta-text-dim);
+
+  /* Zwei Toene, zwei Aufgaben. --accent traegt weisse Schrift (4.95:1),
+     --accent-text steht als Schrift auf dem Glas (4.85 bis 6.13:1). Der eine
+     Ton, der vorher beides war, konnte nur eines davon. */
+  --accent: var(--saganta-akzent);
+  --accent-text: var(--saganta-akzent);
+  --accent-light: var(--saganta-akzent-stark);
+  --accent-glow: rgb(var(--saganta-akzent-rgb) / 0.35);
+  /* Schrift AUF der Messingflaeche: dunkel, nicht weiss (Messing ist hell). */
+  --auf-akzent: var(--saganta-auf-messing);
+
+  /* Kanaele fuer Glas und Schatten. Siehe die Falle im Kopf. */
+  --glas: 243, 237, 226;  /* --saganta-text als Kanal, warm statt Weiss */
+  --tiefe: 0, 0, 0;
+
+  --glass-bg: var(--saganta-surface-2);
+  --glass-border: var(--saganta-border);
+  --glass-hover: var(--saganta-surface-hover);
+
+  --green: var(--saganta-erfolg);
+  --yellow: var(--saganta-warnung);
+  --red: var(--saganta-fehler);
+
+  /* Je Mahlzeitart eine Farbe. Das ist Bedeutung, keine Zier: der Tagesplan
+     wird nach Art ueberflogen, nicht gelesen. */
+  --meal-breakfast: #f59e42;
+  --meal-lunch: #34d399;
+  --meal-dinner: #a78bfa;
+  --meal-snack: #38bdf8;
+  --meal-packed: #f59e0b;
+
+  --status-supports: var(--green);
+  --status-neutral: var(--saganta-info);
+  --status-attention: var(--yellow);
+  --status-problem: var(--red);
+
+  --schule: #38bdf8;   /* Tagestyp Schule, war fest im Blatt */
+
+  /* Kanaele fuer getoente Flaechen. 108 Stellen im Blatt setzten ihren
+     Farbton als feste Zahlenfolge und kannten die Tageszeit deshalb nicht -
+     im hellen Modus waere ein Hauch des NACHT-Gruens auf Papier gelandet.
+     Wie --glas und --tiefe stehen sie ohne Klammern da und gehoeren in ein
+     rgba(var(--x), 0.18). */
+  --akzent-k: 221, 156, 63;
+  --gruen-k: 180, 207, 193;  /* --saganta-erfolg */
+  --gelb-k: 227, 199, 102;   /* --saganta-warnung */
+  --rot-k: 232, 144, 140;    /* --saganta-fehler */
+  --blau-k: 150, 170, 190;   /* --saganta-info */
+  --schule-k: 56, 189, 248;
+  --fruehstueck-k: 245, 158, 66;
+  --mitnahme-k: 245, 158, 11;
+  --abend-k: 167, 139, 250;
+  --grund-k: 22, 19, 15;
+
+  --schrift: var(--saganta-schrift);
+
+  --radius-sm: var(--saganta-radius-klein);
+  --radius-md: var(--saganta-radius);
+  --radius-lg: var(--saganta-radius);
+  --blur: none;
+  /* Schatten nur noch fuer Schwebendes (Menue, Dialog), nicht fuer Karten. */
+  --shadow: none;
+  --shadow-elevated: 0 12px 32px rgba(var(--tiefe), 0.45);
+  --nav-height: 64px;
+  --ziel: 44px;
+  --transition-fast: 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+  --transition-normal: 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+  --transition-slow: 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* ================================================================
+   ANIMATIONS
+   ================================================================ */
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes fadeInUp {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes fadeInScale {
+  from { opacity: 0; transform: scale(0.97); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes spinner {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+@keyframes pulse-glow {
+  0%, 100% { box-shadow: 0 0 0 0 var(--accent-glow); }
+  50% { box-shadow: 0 0 0 6px transparent; }
+}
+
+@keyframes skeleton-loading {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+.fade-in-up {
+  animation: fadeInUp 0.4s ease-out both;
+}
+
+.skeleton {
+  background: linear-gradient(90deg,
+    rgba(var(--glas), 0.04) 25%,
+    rgba(var(--glas), 0.08) 50%,
+    rgba(var(--glas), 0.04) 75%);
+  background-size: 200% 100%;
+  animation: skeleton-loading 1.8s ease-in-out infinite;
+  border-radius: var(--radius-sm);
+}
+
+/* ================================================================
+   RESET & BASE
+   ================================================================ */
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+html {
+  height: 100%;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  font-family: var(--schrift);
+  background: var(--bg-mid);
+  color: var(--fg);
+  min-height: 100vh;
+  line-height: 1.6;
+  letter-spacing: 0.01em;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+a {
+  color: var(--accent-text);
+  text-decoration: none;
+  transition: color var(--transition-fast);
+}
+a:hover { text-decoration: underline; }
+
+h1 {
+  font-size: var(--saganta-text-titel);
+  font-weight: 700;
+  margin-bottom: 1.25rem;
+  letter-spacing: -0.025em;
+  line-height: 1.25;
+}
+
+h2 {
+  font-size: var(--saganta-text-gross);
+  font-weight: 600;
+  margin: 1.75rem 0 0.85rem;
+  letter-spacing: -0.01em;
+  color: var(--fg);
+  line-height: 1.35;
+}
+
+h3 {
+  font-size: var(--saganta-text-basis);
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--fg);
+}
+
+section { margin-bottom: 2rem; }
+p { margin-bottom: 0.5rem; line-height: 1.65; }
+
+ul { padding-left: 1.25rem; }
+
+/* ================================================================
+   LAYOUT
+   ================================================================ */
+
+.app-container {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 1rem 1.25rem 5rem;
+  animation: fadeIn 0.3s ease-out;
+}
+
+main {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 0 1.25rem 5rem;
+  animation: fadeIn 0.3s ease-out;
+}
+
+/* ================================================================
+   GLASS CARD
+   ================================================================ */
+
+.glass-card {
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
+  padding: 1.35rem;
+  margin-bottom: 1.15rem;
+  box-shadow: var(--shadow);
+  transition: background var(--transition-normal), transform var(--transition-fast), box-shadow var(--transition-normal);
+}
+
+.glass-card:hover {
+  background: var(--glass-hover);
+  box-shadow: var(--shadow-elevated);
+}
+
+/* ================================================================
+   NAVIGATION: Desktop Top Nav
+   ================================================================ */
+
+.top-nav {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  padding: 0.75rem 1.25rem;
+  max-width: 860px;
+  margin: 1rem auto 1.5rem;
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
+  box-shadow: none;
+}
+
+.top-nav a {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: var(--saganta-text-mittel);
+  font-weight: 500;
+  color: var(--fg-muted);
+  padding: 0.45rem 0.85rem;
+  border-radius: var(--radius-sm);
+  transition: color var(--transition-fast), background var(--transition-fast), transform var(--transition-fast);
+  text-decoration: none;
+  position: relative;
+}
+
+.top-nav a:hover {
+  color: var(--fg);
+  background: rgba(var(--glas), 0.08);
+  text-decoration: none;
+}
+
+.top-nav a.nav-active {
+  color: var(--accent-text);
+  background: rgba(var(--akzent-k), 0.12);
+  text-decoration: none;
+}
+
+.top-nav a svg { width: 18px; height: 18px; }
+
+/* ================================================================
+   NAVIGATION: Mobile Bottom Nav
+   ================================================================ */
+
+.bottom-nav {
+  display: none;
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: var(--nav-height);
+  background: linear-gradient(180deg, rgba(var(--grund-k), 0.88), rgba(var(--grund-k), 0.95));
+  border-top: 1px solid rgba(var(--glas), 0.08);
+  z-index: 1000;
+  box-shadow: none;
+}
+
+.bottom-nav-inner {
+  display: flex;
+  justify-content: space-around;
+  align-items: center;
+  height: 100%;
+  max-width: 500px;
+  margin: 0 auto;
+  padding: 0 0.5rem;
+}
+
+.bottom-nav a {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.2rem;
+  font-size: var(--saganta-text-klein);
+  font-weight: 500;
+  color: var(--fg-muted);
+  text-decoration: none;
+  /* Sechs Ziele auf 390 px: gleich breit statt fester Polster, sonst laeuft
+     die Leiste bei 12 px Schrift ueber. */
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: var(--ziel);
+  justify-content: center;
+  padding: 0.4rem 0.15rem;
+  border-radius: var(--radius-sm);
+  transition: color var(--transition-fast), transform var(--transition-fast);
+}
+
+.bottom-nav a svg {
+  width: 22px;
+  height: 22px;
+  transition: transform var(--transition-fast);
+}
+
+.bottom-nav a:hover,
+.bottom-nav a.nav-active {
+  color: var(--accent-text);
+  text-decoration: none;
+}
+
+.bottom-nav a.nav-active svg {
+  transform: scale(1.1);
+}
+
+/* ================================================================
+   LOADING SPINNER
+   ================================================================ */
+
+.loading-overlay {
+  position: fixed;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background: rgba(var(--grund-k), 0.6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 9999;
+  pointer-events: all;
+  animation: fadeIn 0.2s ease-out;
+}
+
+.spinner {
+  width: 40px;
+  height: 40px;
+  border: 3px solid rgba(var(--glas), 0.1);
+  border-top-color: var(--accent-text);
+  border-radius: 50%;
+  animation: spinner 0.7s linear infinite;
+  box-shadow: none;
+}
+
+.flash {
+  margin-bottom: var(--saganta-abstand-5);
+  font-weight: var(--saganta-gewicht-mittel);
+  animation: fadeInUp 0.3s ease-out both;
+}
+
+/* ================================================================
+   KNOEPFE: drei Arten, zwei Groessen (saganta-bausteine.css)
+   Primaer: ein nacktes <button> und `.btn`, wie bisher. Sekundaer:
+   `.btn-secondary`, Gefaehrlich: `.btn-danger`. Die Vorlagen nennen die
+   Art ohne `.btn` davor, deshalb bekommen alle drei hier die Grundmasse.
+   Vorher gab es elf Knopfsorten mit Schrift von 0.82 bis 0.9rem und
+   Polstern von 0.4 bis 0.55rem.
+   ================================================================ */
+
+button, .btn, .btn-secondary, .btn-danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--saganta-abstand-2);
+  min-height: var(--saganta-tippflaeche);
+  padding: 0 var(--saganta-abstand-4);
+  font-size: var(--saganta-text-mittel);
+  font-weight: var(--saganta-gewicht-halbfett);
+  line-height: 1;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background var(--transition-fast), border-color var(--transition-fast), transform var(--transition-fast);
+}
+
+button, .btn {
+  background: var(--accent);
+  color: var(--auf-akzent);
+}
+button:hover, .btn:hover { background: var(--accent-light); text-decoration: none; }
+
+button:active, .btn:active, .btn-secondary:active, .btn-danger:active { transform: scale(0.98); }
+
+.btn-secondary {
+  background: var(--saganta-surface-2);
+  color: var(--fg);
+  border-color: var(--saganta-border-stark);
+}
+.btn-secondary:hover { background: var(--saganta-surface-hover); }
+
+.btn-danger {
+  background: transparent;
+  color: var(--saganta-fehler);
+  border-color: rgba(var(--rot-k), 0.6);
+}
+.btn-danger:hover { background: var(--saganta-fehler-flaeche); }
+
+a.btn, a.btn-secondary { text-align: center; }
+
+.btn-disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+
+/* ================================================================
+   TABLES
+   ================================================================ */
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 1rem;
+}
+
+th, td {
+  text-align: left;
+  padding: 0.7rem 0.85rem;
+  border-bottom: 1px solid rgba(var(--glas), 0.06);
+}
+
+tr:hover td {
+  background: rgba(var(--glas), 0.02);
+}
+
+th {
+  font-weight: 600;
+  font-size: var(--saganta-text-fein);
+  color: var(--fg-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  border-bottom: 1px solid var(--glass-border);
+}
+
+/* ================================================================
+   SEARCH BAR
+   ================================================================ */
+
+.search-bar {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 1.25rem;
+}
+
+.search-bar input {
+  flex: 1;
+  padding: 0.6rem 0.95rem;
+  background: rgba(var(--glas), 0.05);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-sm);
+  font-size: var(--saganta-text-basis);
+  color: var(--fg);
+  outline: none;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast), background var(--transition-fast);
+}
+
+.search-bar input::placeholder { color: var(--fg-subtle); }
+
+.search-bar input:hover {
+  border-color: rgba(var(--glas), 0.18);
+  background: rgba(var(--glas), 0.07);
+}
+
+.search-bar input:focus {
+  border-color: var(--accent-text);
+  box-shadow: 0 0 0 3px var(--accent-glow);
+  background: rgba(var(--glas), 0.08);
+}
+
+/* ================================================================
+   FILTER CHIPS
+   ================================================================ */
+
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 1.25rem;
+  align-items: center;
+}
+
+.filter-bar .filter-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+}
+
+.filter-bar .filter-label {
+  font-size: var(--saganta-text-fein);
+  color: var(--fg-muted);
+  margin-right: 0.25rem;
+  font-weight: 500;
+}
+
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.3rem 0.7rem;
+  border-radius: var(--saganta-radius);
+  font-size: var(--saganta-text-klein);
+  font-weight: 500;
+  background: rgba(var(--glas), 0.05);
+  border: 1px solid var(--glass-border);
+  color: var(--fg-muted);
+  cursor: pointer;
+  transition: all var(--transition-fast);
+  text-decoration: none;
+}
+
+.filter-chip:hover {
+  background: rgba(var(--glas), 0.1);
+  color: var(--fg);
+  text-decoration: none;
+}
+
+.filter-chip.active {
+  background: rgba(var(--akzent-k), 0.2);
+  border-color: var(--accent-text);
+  color: var(--accent-text);
+  box-shadow: none;
+}
+
+/* ================================================================
+   RECIPE CARDS
+   ================================================================ */
+
+.recipe-cards {
+  display: grid;
+  gap: 1rem;
+}
+
+.recipe-card {
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  text-decoration: none;
+  color: inherit;
+  display: block;
+  box-shadow: none;
+  transition: transform var(--transition-fast), box-shadow var(--transition-normal), background var(--transition-normal), border-color var(--transition-normal);
+  animation: fadeInUp 0.4s ease-out both;
+}
+
+.recipe-card:hover {
+  box-shadow: none;
+  background: var(--glass-hover);
+  border-color: rgba(var(--glas), 0.18);
+  text-decoration: none;
+}
+
+.recipe-card-body {
+  padding: 1.1rem 1.15rem;
+}
+
+.recipe-card h3 {
+  margin: 0 0 0.5rem;
+  color: var(--fg);
+  font-size: var(--saganta-text-basis);
+  font-weight: 600;
+}
+
+.recipe-card .meta {
+  font-size: var(--saganta-text-fein);
+  color: var(--fg-muted);
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.recipe-card .meta svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* ================================================================
+   TAG BADGES
+   ================================================================ */
+
+.tag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  list-style: none;
+  padding: 0;
+  margin: 0.35rem 0;
+}
+
+.tag-list .badge {
+  background: rgba(var(--glas), 0.06);
+  color: var(--fg-muted);
+  font-size: var(--saganta-text-klein);
+  font-weight: 500;
+  padding: 0.18rem 0.55rem;
+  border-radius: var(--saganta-radius);
+  border: 1px solid rgba(var(--glas), 0.1);
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.recipe-card:hover .tag-list .badge {
+  background: rgba(var(--glas), 0.1);
+  color: var(--fg);
+}
+
+/* ================================================================
+   NUTRITION GRID
+   ================================================================ */
+
+.nutrition-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+  gap: 0.6rem;
+  margin-bottom: 1rem;
+}
+
+.nutrition-grid .item {
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
+  padding: 0.75rem 0.85rem;
+  text-align: center;
+  transition: background var(--transition-fast), transform var(--transition-fast);
+}
+
+.nutrition-grid .item:hover {
+  background: var(--glass-hover);
+}
+
+.nutrition-grid .item .value {
+  font-size: var(--saganta-text-gross);
+  font-weight: 700;
+  color: var(--accent-text);
+}
+
+.nutrition-grid .item .label {
+  font-size: var(--saganta-text-klein);
+  color: var(--fg-muted);
+  margin-top: 0.15rem;
+}
+
+/* ================================================================
+   FORMS (Glassmorphism)
+   ================================================================ */
+
+form label {
+  display: block;
+  font-weight: 500;
+  margin-bottom: 0.3rem;
+  font-size: var(--saganta-text-mittel);
+  color: var(--fg-muted);
+  letter-spacing: 0.01em;
+}
+
+form input[type="text"],
+form input[type="number"],
+form input[type="date"],
+form select,
+form textarea {
+  width: 100%;
+  min-height: var(--saganta-tippflaeche);
+  padding: var(--saganta-abstand-2) var(--saganta-abstand-3);
+  background: var(--saganta-surface-sunken);
+  border: 1px solid var(--saganta-border-stark);
+  border-radius: var(--radius-md);
+  font: inherit;
+  font-size: var(--saganta-text-basis);
+  color: var(--fg);
+  margin-bottom: 0.75rem;
+  outline: none;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast), background var(--transition-fast);
+}
+
+form input[type="text"]:hover,
+form input[type="number"]:hover,
+form input[type="date"]:hover,
+form select:hover,
+form textarea:hover {
+  border-color: rgba(var(--glas), 0.2);
+  background: rgba(var(--glas), 0.07);
+}
+
+form input:focus,
+form select:focus,
+form textarea:focus {
+  border-color: var(--accent-text);
+  box-shadow: 0 0 0 3px var(--accent-glow);
+  background: rgba(var(--glas), 0.08);
+}
+
+form input:focus-visible,
+form select:focus-visible,
+form textarea:focus-visible {
+  outline: none;
+}
+
+form input::placeholder,
+form textarea::placeholder {
+  color: var(--fg-subtle);
+}
+
+form select option {
+  background: var(--bg-mid);
+  color: var(--fg);
+}
+
+form fieldset {
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
+  padding: 1.15rem;
+  margin-bottom: 1.15rem;
+  background: rgba(var(--glas), 0.03);
+}
+
+form fieldset legend {
+  font-weight: 600;
+  padding: 0 0.5rem;
+  color: var(--fg);
+}
+
+form input[type="checkbox"] {
+  accent-color: var(--accent-text);
+  cursor: pointer;
+  transition: transform var(--transition-fast);
+}
+
+form input[type="checkbox"]:hover {
+  transform: scale(1.1);
+}
+
+/* --- Ingredient rows --- */
+
+.ingredient-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-end;
+  margin-bottom: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.ingredient-row select,
+.ingredient-row input {
+  margin-bottom: 0;
+}
+
+.ingredient-row .field {
+  display: flex;
+  flex-direction: column;
+}
+
+.ingredient-row .field label {
+  font-size: var(--saganta-text-klein);
+  margin-bottom: 0.15rem;
+}
+
+.ingredient-row .field-name { flex: 2; min-width: 140px; }
+.ingredient-row .field-amount { flex: 1; min-width: 70px; }
+.ingredient-row .field-unit { flex: 1; min-width: 70px; }
+.ingredient-row .field-opt { flex: 0; min-width: 60px; align-items: center; }
+.ingredient-row .field .opt-ziel { margin: 0; min-height: var(--ziel); min-width: var(--ziel); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+
+/* Import (/rezepte/import): Originalzeile unter der Zutat, Offenes markiert */
+.ingredient-row .import-zeile { flex-basis: 100%; margin: 0; font-size: var(--saganta-text-klein); opacity: 0.8; }
+.ingredient-row.import-offen { border-left: 3px solid rgba(var(--akzent-k), 0.9); padding-left: 0.5rem; }
+.ingredient-row.import-offen .import-zeile { opacity: 1; }
+.import-stand { margin-bottom: 1rem; }
+
+/* ================================================================
+   PROGRESS BARS (Nutrition tracking)
+   ================================================================ */
+
+.progress-section {
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
+  padding: 1.35rem;
+  box-shadow: var(--shadow);
+}
+
+.progress-row {
+  display: grid;
+  grid-template-columns: 110px 1fr 140px;
+  gap: 0.75rem;
+  align-items: center;
+  margin-bottom: 0.6rem;
+}
+
+.progress-label {
+  font-weight: 500;
+  font-size: var(--saganta-text-mittel);
+  color: var(--fg-muted);
+}
+
+.progress-bar-wrap { width: 100%; }
+
+.progress-bar-bg {
+  background: rgba(var(--glas), 0.06);
+  border-radius: var(--saganta-radius-klein);
+  height: 20px;
+  position: relative;
+  overflow: hidden;
+}
+
+.progress-bar-planned {
+  position: absolute;
+  top: 0; left: 0;
+  height: 100%;
+  background: rgba(var(--gruen-k), 0.15);
+  border-radius: var(--saganta-radius-klein);
+  transition: width 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.progress-bar-fill {
+  position: absolute;
+  top: 0; left: 0;
+  height: 100%;
+  background: var(--accent);
+  border-radius: var(--saganta-radius-klein);
+  transition: width 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+  box-shadow: none;
+}
+
+.progress-bar-fill.done {
+  background: var(--green);
+}
+
+.progress-bar-fill.over {
+  background: var(--red);
+}
+
+.progress-numbers {
+  font-size: var(--saganta-text-fein);
+  text-align: right;
+  white-space: nowrap;
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.progress-legend {
+  display: flex;
+  gap: 1rem;
+  margin-top: 0.65rem;
+  font-size: var(--saganta-text-klein);
+  color: var(--fg-muted);
+}
+
+.legend-eaten,
+.legend-planned {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: var(--saganta-radius-klein);
+  vertical-align: middle;
+  margin-right: 0.25rem;
+}
+
+.legend-eaten { background: var(--accent); }
+.legend-planned { background: rgba(var(--gruen-k), 0.3); }
+
+/* ================================================================
+   MEAL CARDS
+   ================================================================ */
+
+.meal-slots {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.meal-card {
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
+  padding: 1.15rem 1.25rem;
+  animation: fadeInUp 0.35s ease-out both;
+  position: relative;
+  box-shadow: none;
+  transition: border-color var(--transition-normal), background var(--transition-normal), box-shadow var(--transition-normal), transform var(--transition-fast);
+}
+
+.meal-card:hover {
+  box-shadow: none;
+  background: var(--glass-hover);
+}
+
+.meal-card[data-meal="Fruehstueck"],
+.meal-card[data-meal="fruehstueck"] {
+  border-color: rgba(var(--fruehstueck-k), 0.3);
+}
+
+.meal-card[data-meal="Mittagessen"],
+.meal-card[data-meal="mittagessen"] {
+  border-color: rgba(var(--gruen-k), 0.3);
+}
+
+.meal-card[data-meal="Abendessen"],
+.meal-card[data-meal="abendessen"] {
+  border-color: rgba(var(--abend-k), 0.3);
+}
+
+.meal-card[data-meal="Snack"],
+.meal-card[data-meal="snack"] {
+  border-color: rgba(var(--schule-k), 0.3);
+}
+
+.meal-card[data-meal="Mitnahme"],
+.meal-card[data-meal="mitnahme"] {
+  border-color: rgba(var(--mitnahme-k), 0.3);
+}
+
+.meal-card.meal-infeasible {
+  border-color: rgba(var(--rot-k), 0.4) !important;
+}
+
+.meal-card.meal-einkauf {
+  border-color: rgba(var(--blau-k), 0.45) !important;
+}
+
+.missing-ingredients.missing-einkauf {
+  color: var(--fg-muted);
+  background: rgba(var(--blau-k), 0.08);
+  border-color: rgba(var(--blau-k), 0.25);
+}
+
+.meal-card.meal-partial {
+  border-color: rgba(var(--gelb-k), 0.4) !important;
+}
+
+.meal-card.eaten {
+  opacity: 0.6;
+  border-color: rgba(var(--gruen-k), 0.3);
+}
+
+.meal-card:nth-child(1) { animation-delay: 0s; }
+.meal-card:nth-child(2) { animation-delay: 0.08s; }
+.meal-card:nth-child(3) { animation-delay: 0.16s; }
+.meal-card:nth-child(4) { animation-delay: 0.24s; }
+
+.meal-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--saganta-abstand-1) var(--saganta-abstand-2);
+  margin-bottom: var(--saganta-abstand-2);
+  min-width: 0;
+}
+
+.meal-type {
+  font-weight: 600;
+  font-size: var(--saganta-text-basis);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--saganta-abstand-1) var(--saganta-abstand-2);
+  min-width: 0;
+}
+
+.meal-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.meal-status {
+  font-size: var(--saganta-text-klein);
+  padding: 0.2rem 0.6rem;
+  border-radius: var(--saganta-radius);
+  text-transform: uppercase;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.status-planned {
+  background: rgba(var(--akzent-k), 0.15);
+  color: var(--accent-text);
+}
+
+.status-eaten {
+  background: rgba(var(--gruen-k), 0.15);
+  color: var(--green);
+}
+
+.status-open {
+  background: rgba(var(--glas), 0.08);
+  color: var(--fg-muted);
+}
+
+.meal-recipe { margin-bottom: 0.5rem; }
+
+.meal-recipe strong {
+  font-size: var(--saganta-text-basis);
+  color: var(--fg);
+}
+
+.meal-macros {
+  display: block;
+  font-size: var(--saganta-text-fein);
+  color: var(--fg-muted);
+  margin-top: 0.2rem;
+}
+
+.meal-actions {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 0.6rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--glass-border);
+}
+
+.btn-swap {
+  background: var(--saganta-surface-2);
+  color: var(--fg);
+  border: 1px solid var(--saganta-border-stark);
+  min-height: var(--saganta-tippflaeche);
+  padding: 0 var(--saganta-abstand-3);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  font-size: var(--saganta-text-mittel);
+  font-weight: var(--saganta-gewicht-halbfett);
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--saganta-abstand-1);
+  transition: background var(--transition-fast), transform var(--transition-fast);
+}
+
+.btn-swap:hover { background: var(--saganta-surface-hover); }
+
+.btn-swap:active {
+  transform: translateY(0) scale(0.98);
+}
+
+.btn-commit {
+  background: var(--saganta-surface-2);
+  color: var(--fg);
+  border: 1px solid var(--saganta-border-stark);
+  min-height: var(--saganta-tippflaeche);
+  padding: 0 var(--saganta-abstand-3);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  font-size: var(--saganta-text-mittel);
+  font-weight: var(--saganta-gewicht-halbfett);
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--saganta-abstand-1);
+  transition: background var(--transition-fast), transform var(--transition-fast);
+}
+
+.btn-commit:hover { background: var(--saganta-surface-hover); }
+
+.btn-commit:active {
+  transform: translateY(0) scale(0.98);
+}
+
+.commit-form { display: inline; }
+
+.reason-badge {
+  font-size: var(--saganta-text-klein);
+  color: var(--fg-muted);
+  font-style: italic;
+}
+
+/* ================================================================
+   PROFILE PAGE
+   ================================================================ */
+
+.profile-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem 1.5rem;
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
+  padding: 1.35rem;
+  margin-bottom: 1.15rem;
+  box-shadow: var(--shadow);
+}
+
+.profile-grid dt {
+  font-weight: 500;
+  color: var(--fg-muted);
+  font-size: var(--saganta-text-mittel);
+}
+
+.profile-grid dd {
+  font-weight: 600;
+  margin-bottom: 0.5rem;
+  color: var(--fg);
+}
+
+.targets-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 0.75rem;
+}
+
+.target-box {
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
+  padding: 1rem;
+  text-align: center;
+  transition: transform var(--transition-fast), background var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.target-box:hover {
+  background: var(--glass-hover);
+  box-shadow: none;
+}
+
+.target-box .value {
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: var(--accent-text);
+  letter-spacing: -0.02em;
+}
+
+.target-box .label {
+  font-size: var(--saganta-text-klein);
+  color: var(--fg-muted);
+  margin-top: 0.2rem;
+  letter-spacing: 0.01em;
+}
+
+/* ================================================================
+   DATE NAVIGATION
+   ================================================================ */
+
+.date-nav {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 1.5rem;
+}
+
+.date-nav-btn {
+  background: rgba(var(--glas), 0.06);
+  color: var(--fg);
+  border: 1px solid var(--glass-border);
+  padding: 0.45rem 0.8rem;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  font-size: var(--saganta-text-basis);
+  font-weight: 600;
+  transition: background var(--transition-fast), transform var(--transition-fast), border-color var(--transition-fast);
+}
+
+.date-nav-btn:hover {
+  background: rgba(var(--glas), 0.12);
+  border-color: rgba(var(--glas), 0.2);
+}
+
+.date-nav-btn:active {
+  transform: translateY(0) scale(0.97);
+}
+
+.date-nav-label {
+  font-size: var(--saganta-text-gross);
+  font-weight: 600;
+  min-width: 120px;
+  text-align: center;
+  color: var(--fg);
+}
+
+.date-nav-today {
+  background: var(--saganta-surface-2);
+  color: var(--fg);
+  border: 1px solid var(--saganta-border-stark);
+  min-height: var(--saganta-knopf-klein);
+  padding: 0 var(--saganta-abstand-3);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  font-size: var(--saganta-text-fein);
+  font-weight: var(--saganta-gewicht-halbfett);
+  margin-left: var(--saganta-abstand-2);
+}
+
+.date-nav-today:hover { background: var(--saganta-surface-hover); }
+
+/* ================================================================
+   STOCK INDICATOR
+   ================================================================ */
+
+.stock-indicator { margin-bottom: 1.5rem; }
+
+.stock-bar-wrap {
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
+  padding: 1.1rem 1.25rem;
+  box-shadow: var(--shadow);
+}
+
+.stock-label {
+  font-weight: 600;
+  font-size: var(--saganta-text-basis);
+  margin-bottom: 0.5rem;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+/* Unbekannte Reichweite: gedaempft statt alarmierend. Ein roter Balken waere
+   hier eine Aussage ueber den Vorrat, und genau die fehlt ja. */
+.stock-label-unbekannt {
+  color: var(--fg-muted);
+  font-weight: 500;
+  margin-bottom: 0.3rem;
+}
+
+.stock-grund {
+  color: var(--fg-muted);
+  font-size: var(--saganta-text-fein);
+  line-height: 1.35;
+}
+
+.stock-bar-bg {
+  background: rgba(var(--glas), 0.08);
+  border-radius: var(--saganta-radius-klein);
+  height: 16px;
+  overflow: hidden;
+}
+
+.stock-bar-fill {
+  height: 100%;
+  border-radius: var(--saganta-radius-klein);
+  transition: width 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* ================================================================
+   DAY STATUS HEADER
+   ================================================================ */
+
+.day-status-header {
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
+  padding: 1.35rem;
+  margin-bottom: 1.5rem;
+  border-top: 3px solid var(--status-color, var(--accent));
+  animation: fadeInUp 0.35s ease-out both;
+  box-shadow: var(--shadow);
+}
+
+.day-status-top {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.day-status-badge {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.day-status-label {
+  font-weight: 600;
+  font-size: var(--saganta-text-basis);
+  color: var(--fg);
+}
+
+.day-status-remaining {
+  display: flex;
+  gap: 2rem;
+  margin-bottom: 0.5rem;
+}
+
+.day-status-number {
+  display: flex;
+  align-items: baseline;
+  gap: 0.3rem;
+}
+
+.day-status-value {
+  font-size: 1.8rem;
+  font-weight: 800;
+  color: var(--fg);
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+
+.day-status-unit {
+  font-size: var(--saganta-text-fein);
+  color: var(--fg-muted);
+  font-weight: 500;
+}
+
+.day-status-message {
+  font-size: var(--saganta-text-mittel);
+  color: var(--fg-muted);
+  margin-bottom: 0.75rem;
+}
+
+/* ================================================================
+   NEXT MEAL CARD
+   ================================================================ */
+
+.next-meal-card {
+  background: rgba(var(--glas), 0.05);
+  border: 1px solid rgba(var(--gruen-k), 0.25);
+  border-radius: var(--radius-sm);
+  padding: 0.85rem;
+  margin-top: 0.5rem;
+}
+
+.next-meal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 0.3rem;
+}
+
+.next-meal-label {
+  font-size: var(--saganta-text-klein);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--fg-muted);
+}
+
+.next-meal-badges {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.next-meal-name {
+  font-size: var(--saganta-text-basis);
+  font-weight: 700;
+  color: var(--fg);
+  margin-bottom: 0.2rem;
+}
+
+.next-meal-reason {
+  font-size: var(--saganta-text-fein);
+  color: var(--fg-muted);
+  margin-bottom: 0.6rem;
+}
+
+.next-meal-actions {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+/* ================================================================
+   GOAL BADGES
+   ================================================================ */
+
+.goal-badges {
+  display: flex;
+  gap: 0.3rem;
+  flex-wrap: wrap;
+  margin-top: 0.25rem;
+  margin-bottom: 0.15rem;
+}
+
+.goal-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.15rem 0.45rem;
+  border-radius: var(--saganta-radius);
+  font-size: var(--saganta-text-klein);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.goal-badge-protein {
+  background: rgba(var(--gruen-k), 0.15);
+  color: var(--green);
+  border: 1px solid rgba(var(--gruen-k), 0.3);
+}
+
+.goal-badge-carb-ok {
+  background: rgba(var(--blau-k), 0.12);
+  color: var(--status-neutral);
+  border: 1px solid rgba(var(--blau-k), 0.25);
+}
+
+.goal-badge-carb-high {
+  background: rgba(var(--gelb-k), 0.12);
+  color: var(--yellow);
+  border: 1px solid rgba(var(--gelb-k), 0.25);
+}
+
+.goal-badge-carb-low {
+  background: rgba(var(--blau-k), 0.12);
+  color: var(--status-neutral);
+  border: 1px solid rgba(var(--blau-k), 0.25);
+}
+
+.goal-badge-fat-ok {
+  background: rgba(var(--blau-k), 0.12);
+  color: var(--status-neutral);
+  border: 1px solid rgba(var(--blau-k), 0.25);
+}
+
+.goal-badge-fat-limit {
+  background: rgba(var(--gelb-k), 0.12);
+  color: var(--yellow);
+  border: 1px solid rgba(var(--gelb-k), 0.25);
+}
+
+/* ================================================================
+   SLOT STATUS BADGES & CARD STATES
+   ================================================================ */
+
+.slot-badge {
+  font-size: var(--saganta-text-klein);
+  font-weight: 600;
+  padding: 0.12rem 0.4rem;
+  border-radius: var(--saganta-radius-klein);
+  margin-left: 0.35rem;
+  vertical-align: middle;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.slot-badge-optimal {
+  background: rgba(var(--gruen-k), 0.15);
+  color: var(--green);
+}
+
+.slot-badge-replace {
+  background: rgba(var(--gelb-k), 0.15);
+  color: var(--yellow);
+}
+
+.meal-card.slot-optimal {
+  border-color: rgba(var(--gruen-k), 0.35);
+}
+
+.meal-card.slot-replace_recommended {
+  border-color: rgba(var(--gelb-k), 0.35);
+}
+
+/* ================================================================
+   CONFIRM & SWAP BUTTONS
+   ================================================================ */
+
+.btn-confirm-meal {
+  background: var(--saganta-surface-2);
+  color: var(--fg);
+  border: 1px solid var(--saganta-border-stark);
+  min-height: var(--saganta-tippflaeche);
+  padding: 0 var(--saganta-abstand-3);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  font-size: var(--saganta-text-mittel);
+  font-weight: var(--saganta-gewicht-halbfett);
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--saganta-abstand-1);
+  transition: background var(--transition-fast), transform var(--transition-fast);
+  flex: 1;
+}
+
+.btn-confirm-meal:hover { background: var(--saganta-surface-hover); }
+
+.btn-confirm-meal:active {
+  transform: translateY(0) scale(0.98);
+}
+
+.btn-swap-icon {
+  background: var(--saganta-surface-2);
+  color: var(--fg-muted);
+  border: 1px solid var(--saganta-border-stark);
+  padding: 0;
+  border-radius: 50%;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--saganta-tippflaeche);
+  height: var(--saganta-tippflaeche);
+  transition: background var(--transition-fast), color var(--transition-fast);
+  flex-shrink: 0;
+}
+
+.btn-swap-icon:hover { background: var(--saganta-surface-hover); color: var(--fg); }
+
+.btn-swap-icon:active {
+  transform: rotate(0deg) scale(0.92);
+}
+
+.btn-swap-primary {
+  background: var(--saganta-surface-2);
+  color: var(--fg);
+  border: 1px solid var(--saganta-border-stark);
+  min-height: var(--saganta-tippflaeche);
+  padding: 0 var(--saganta-abstand-3);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  font-size: var(--saganta-text-mittel);
+  font-weight: var(--saganta-gewicht-halbfett);
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--saganta-abstand-1);
+  transition: background var(--transition-fast), transform var(--transition-fast);
+  flex: 1;
+}
+
+.btn-swap-primary:hover { background: var(--saganta-surface-hover); }
+
+.btn-swap-primary:active {
+  transform: translateY(0) scale(0.98);
+}
+
+/* ================================================================
+   PROGRESS BAR SEMANTIC COLORS
+   ================================================================ */
+
+.progress-bar-fill.supports {
+  background: var(--accent);
+}
+
+.progress-bar-fill.attention {
+  background: var(--yellow);
+}
+
+.progress-bar-fill.problem {
+  background: var(--red);
+}
+
+/* ================================================================
+   SUPPLEMENT PILL STACK
+   ================================================================ */
+
+.supplement-stack {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.supplement-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.35rem 0.7rem;
+  border-radius: var(--saganta-radius);
+  font-size: var(--saganta-text-fein);
+  cursor: pointer;
+  transition: all var(--transition-fast);
+  border: 1px dashed var(--glass-border);
+  background: rgba(var(--glas), 0.04);
+  color: var(--fg);
+}
+
+.supplement-pill:hover {
+  background: rgba(var(--glas), 0.08);
+}
+
+.supplement-pill:active {
+  transform: translateY(0) scale(0.97);
+}
+
+.supplement-pill.taken {
+  border-style: solid;
+  border-color: rgba(var(--gruen-k), 0.4);
+  background: rgba(var(--gruen-k), 0.08);
+}
+
+.supplement-pill.taken .supplement-pill-name {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+
+.supplement-pill-conditional {
+  border-color: rgba(var(--gelb-k), 0.4);
+  background: rgba(var(--gelb-k), 0.06);
+}
+
+.supplement-pill-name {
+  font-weight: 500;
+}
+
+.supplement-pill-dose {
+  font-size: var(--saganta-text-klein);
+  color: var(--fg-muted);
+}
+
+.supplement-pill .supplement-hint {
+  font-size: var(--saganta-text-klein);
+  color: var(--yellow);
+  display: none;
+}
+
+.supplement-pill:hover .supplement-hint {
+  display: inline;
+}
+
+/* ================================================================
+   NUTRIENT DEFICIT SECTION
+   ================================================================ */
+
+.deficit-section { margin-bottom: 1.75rem; }
+
+.deficit-card {
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
+  padding: 1.15rem;
+  box-shadow: var(--shadow);
+}
+
+.deficit-item {
+  padding: 0.5rem 0;
+  border-bottom: 1px solid rgba(var(--glas), 0.06);
+}
+
+.deficit-item:last-child { border-bottom: none; }
+
+.deficit-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.deficit-label {
+  font-weight: 600;
+  font-size: var(--saganta-text-mittel);
+  color: var(--fg);
+}
+
+.deficit-pct {
+  font-size: var(--saganta-text-klein);
+  font-weight: 600;
+  color: var(--red);
+}
+
+.deficit-solution {
+  font-size: var(--saganta-text-klein);
+  color: var(--fg-muted);
+  margin-top: 0.2rem;
+}
+
+/* ================================================================
+   PROFILE GOAL HERO
+   ================================================================ */
+
+.goal-hero {
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
+  padding: 1.75rem;
+  margin-bottom: 1.75rem;
+  text-align: center;
+  box-shadow: var(--shadow);
+  animation: fadeInScale 0.4s ease-out both;
+}
+
+.goal-phase-badge {
+  display: inline-block;
+  padding: 0.25rem 0.75rem;
+  border-radius: var(--saganta-radius);
+  font-size: var(--saganta-text-fein);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 0.75rem;
+}
+
+.goal-phase-badge.phase-cut {
+  background: rgba(var(--gelb-k), 0.15);
+  color: var(--yellow);
+  border: 1px solid rgba(var(--gelb-k), 0.3);
+}
+
+.goal-phase-badge.phase-bulk {
+  background: rgba(var(--gruen-k), 0.15);
+  color: var(--green);
+  border: 1px solid rgba(var(--gruen-k), 0.3);
+}
+
+.goal-phase-badge.phase-maintain {
+  background: rgba(var(--blau-k), 0.15);
+  color: var(--status-neutral);
+  border: 1px solid rgba(var(--blau-k), 0.25);
+}
+
+.phase-widerspruch {
+  background: rgba(var(--gelb-k), 0.1);
+  border: 1px solid rgba(var(--gelb-k), 0.3);
+  border-radius: var(--radius-md);
+  padding: 0.6rem 0.8rem;
+  margin: 0 auto 0.9rem;
+  max-width: 34rem;
+  font-size: var(--saganta-text-mittel);
+  color: var(--fg);
+  text-align: left;
+}
+
+.phasen-schalter {
+  display: flex;
+  gap: 0.5rem;
+  justify-content: center;
+  flex-wrap: wrap;
+  margin-bottom: 0.4rem;
+}
+
+.phasen-quelle {
+  font-size: var(--saganta-text-klein);
+  color: var(--fg-muted);
+  margin-bottom: 0.9rem;
+}
+
+.goal-statement {
+  font-size: var(--saganta-text-gross);
+  font-weight: 500;
+  color: var(--fg);
+  line-height: 1.5;
+  margin-bottom: 1rem;
+}
+
+.macro-split-bar {
+  display: flex;
+  height: 24px;
+  border-radius: var(--saganta-radius);
+  overflow: hidden;
+  margin-bottom: 0.5rem;
+}
+
+.macro-split-segment {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--saganta-text-klein);
+  font-weight: 600;
+  color: var(--saganta-surface);
+  min-width: 30px;
+  transition: width 0.3s ease;
+}
+
+.macro-split-protein { background: var(--saganta-erfolg); }
+.macro-split-carbs { background: var(--saganta-info); }
+.macro-split-fat { background: var(--saganta-warnung); }
+
+.macro-split-legend {
+  display: flex;
+  justify-content: center;
+  gap: 1rem;
+  font-size: var(--saganta-text-klein);
+  color: var(--fg-muted);
+}
+
+.macro-split-legend span::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--saganta-radius-klein);
+  margin-right: 0.25rem;
+  vertical-align: middle;
+}
+
+.macro-split-legend .legend-protein::before { background: var(--saganta-erfolg); }
+.macro-split-legend .legend-carbs::before { background: var(--saganta-info); }
+.macro-split-legend .legend-fat::before { background: var(--saganta-warnung); }
+
+/* ================================================================
+   RECIPE GOAL MATCH BADGE
+   ================================================================ */
+
+.goal-match-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.15rem 0.5rem;
+  border-radius: var(--saganta-radius);
+  font-size: var(--saganta-text-klein);
+  font-weight: 700;
+  margin-right: 0.35rem;
+}
+
+.goal-match-badge.high {
+  background: rgba(var(--gruen-k), 0.15);
+  color: var(--green);
+  border: 1px solid rgba(var(--gruen-k), 0.3);
+}
+
+.goal-match-badge.mid {
+  background: rgba(var(--gelb-k), 0.12);
+  color: var(--yellow);
+  border: 1px solid rgba(var(--gelb-k), 0.25);
+}
+
+.goal-match-badge.low {
+  background: rgba(var(--rot-k), 0.12);
+  color: var(--red);
+  border: 1px solid rgba(var(--rot-k), 0.25);
+}
+
+.recipe-goal-info {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.25rem;
+  font-size: var(--saganta-text-klein);
+  color: var(--fg-muted);
+}
+
+/* ================================================================
+   SHOPPING CARDS
+   ================================================================ */
+
+.shopping-cards {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.shopping-card {
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
+  padding: 1.1rem 1.15rem;
+  box-shadow: none;
+  transition: background var(--transition-fast), transform var(--transition-fast), box-shadow var(--transition-normal);
+}
+
+.shopping-card:hover {
+  background: var(--glass-hover);
+  box-shadow: none;
+}
+
+.shopping-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 0.3rem;
+}
+
+.shopping-card-name {
+  font-weight: 600;
+  font-size: var(--saganta-text-basis);
+  color: var(--fg);
+}
+
+.shopping-card-amount {
+  font-size: var(--saganta-text-mittel);
+  font-weight: 600;
+  color: var(--accent-text);
+}
+
+.shopping-card-reasons {
+  display: flex;
+  gap: 0.3rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.3rem;
+}
+
+.reason-badge {
+  font-size: var(--saganta-text-klein);
+  font-weight: 600;
+  padding: 0.1rem 0.4rem;
+  border-radius: var(--saganta-radius-klein);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.reason-badge-missing {
+  background: rgba(var(--rot-k), 0.12);
+  color: var(--red);
+  border: 1px solid rgba(var(--rot-k), 0.2);
+}
+
+.reason-badge-low {
+  background: rgba(var(--gelb-k), 0.12);
+  color: var(--yellow);
+  border: 1px solid rgba(var(--gelb-k), 0.2);
+}
+
+.reason-badge-minstock {
+  background: rgba(var(--blau-k), 0.12);
+  color: var(--status-neutral);
+  border: 1px solid rgba(var(--blau-k), 0.2);
+}
+
+.shopping-impact {
+  font-size: var(--saganta-text-klein);
+  color: var(--fg-muted);
+  margin-top: 0.2rem;
+}
+
+.shopping-card-packs {
+  font-size: var(--saganta-text-klein);
+  color: var(--fg-muted);
+  margin-top: 0.2rem;
+}
+
+/* --- Abhaken: Einkauf zurueck in den Bestand --- */
+
+.einkauf-kopf {
+  color: var(--fg-muted);
+  margin-bottom: 1rem;
+}
+
+.einkauf-warnung {
+  background: rgba(var(--gelb-k), 0.1);
+  border: 1px solid rgba(var(--gelb-k), 0.25);
+  border-radius: var(--radius-md);
+  padding: 0.7rem 0.9rem;
+  margin-bottom: 0.9rem;
+  font-size: var(--saganta-text-mittel);
+  color: var(--fg);
+}
+
+.reason-badge-lager {
+  background: rgba(var(--gruen-k), 0.12);
+  color: var(--green, #34d399);
+  border: 1px solid rgba(var(--gruen-k), 0.2);
+}
+
+.shopping-restbedarf {
+  font-size: var(--saganta-text-klein);
+  color: var(--fg-muted);
+  margin-bottom: 0.35rem;
+}
+
+.shopping-card-aktion {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.shopping-card-aktion .eingabe-menge {
+  width: 6.5rem;
+  padding: 0.35rem 0.5rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg);
+  color: var(--fg);
+  font-size: var(--saganta-text-mittel);
+}
+
+.shopping-card-aktion .eingabe-einheit {
+  font-size: var(--saganta-text-fein);
+  color: var(--fg-muted);
+  margin-right: 0.2rem;
+}
+
+.shopping-card-aktion button {
+  padding: 0.35rem 0.8rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg);
+  color: var(--fg);
+  font-size: var(--saganta-text-fein);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.shopping-card-aktion button:hover:not(:disabled) {
+  background: var(--glass-hover);
+}
+
+.shopping-card-aktion button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.shopping-gesperrt {
+  font-size: var(--saganta-text-klein);
+  color: var(--fg-muted);
+  font-style: italic;
+}
+
+.shopping-card-gekauft {
+  opacity: 0.6;
+}
+
+.shopping-card-gekauft .shopping-card-name {
+  text-decoration: line-through;
+}
+
+.shopping-fehler {
+  margin-top: 0.45rem;
+  font-size: var(--saganta-text-fein);
+  color: var(--red);
+}
+
+/* --- Was muss diese Woche weg (Wochenplan) --- */
+
+.muss-weg-liste {
+  display: grid;
+  gap: 0.4rem;
+  margin-top: 1rem;
+}
+
+.muss-weg-posten {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 0.6rem;
+  align-items: baseline;
+  padding: 0.55rem 0.85rem;
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  border-left: 3px solid var(--yellow);
+  border-radius: var(--radius-md);
+  font-size: var(--saganta-text-mittel);
+}
+
+.muss-weg-abgelaufen {
+  border-left-color: var(--red);
+}
+
+.muss-weg-name {
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.muss-weg-menge,
+.muss-weg-frist {
+  font-size: var(--saganta-text-fein);
+  color: var(--fg-muted);
+  white-space: nowrap;
+}
+
+.muss-weg-abgelaufen .muss-weg-frist {
+  color: var(--red);
+}
+
+.muss-weg-fuss,
+.muss-weg-unbekannt {
+  margin-top: 0.75rem;
+  font-size: var(--saganta-text-fein);
+  color: var(--fg-muted);
+}
+
+/* ================================================================
+   SWAP MODAL
+   ================================================================ */
+
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(var(--grund-k), 0.75);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+  padding: 1rem;
+  animation: fadeIn 0.2s ease-out;
+}
+
+.modal-content {
+  background: linear-gradient(135deg, var(--bg-mid), var(--bg-end));
+  border: 1px solid rgba(var(--glas), 0.1);
+  border-radius: var(--radius-lg);
+  max-width: 700px;
+  width: 100%;
+  max-height: 85vh;
+  overflow-y: auto;
+  padding: 1.75rem;
+  box-shadow: none;
+  animation: fadeInScale 0.25s ease-out;
+}
+
+.modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 1rem;
+}
+
+.modal-header h2 { margin: 0; font-size: var(--saganta-text-gross); }
+
+.modal-close {
+  background: rgba(var(--glas), 0.06);
+  border: none;
+  font-size: var(--saganta-text-gross);
+  cursor: pointer;
+  color: var(--fg-muted);
+  padding: 0.35rem 0.65rem;
+  border-radius: var(--radius-sm);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background var(--transition-fast), color var(--transition-fast), transform var(--transition-fast);
+}
+
+.modal-close:hover {
+  color: var(--fg);
+  background: rgba(var(--glas), 0.12);
+  transform: scale(1.05);
+}
+
+.modal-close:active {
+  transform: scale(0.95);
+}
+
+.modal-filter {
+  margin-bottom: 1rem;
+  font-size: var(--saganta-text-mittel);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+
+.swap-suche {
+  flex: 1 1 100%;
+}
+
+.swap-saison {
+  font-size: var(--saganta-text-klein);
+  color: var(--yellow);
+  font-weight: 500;
+  margin-bottom: 0.3rem;
+}
+
+.modal-filter label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  cursor: pointer;
+  font-weight: normal;
+  color: var(--fg-muted);
+}
+
+/* --- Swap grid --- */
+
+.swap-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 0.75rem;
+}
+
+.swap-card {
+  background: var(--glass-bg);
+  border-radius: var(--radius-md);
+  padding: 0.95rem;
+  cursor: pointer;
+  transition: transform var(--transition-fast), box-shadow var(--transition-normal), background var(--transition-normal), border-color var(--transition-normal);
+}
+
+.swap-card:hover {
+  box-shadow: none;
+  background: var(--glass-hover);
+}
+
+.swap-card:active {
+  transform: scale(0.99);
+}
+
+.swap-card-feasible {
+  border: 1px solid rgba(var(--gruen-k), 0.4);
+}
+
+.swap-card-infeasible {
+  border: 1px dashed rgba(var(--glas), 0.15);
+  opacity: 0.65;
+}
+
+.swap-card-name {
+  font-weight: 600;
+  font-size: var(--saganta-text-mittel);
+  margin-bottom: 0.3rem;
+  color: var(--fg);
+}
+
+.swap-card-macros {
+  font-size: var(--saganta-text-klein);
+  color: var(--fg-muted);
+  margin-bottom: 0.3rem;
+}
+
+.swap-card-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--saganta-text-klein);
+  color: var(--fg-muted);
+  margin-bottom: 0.3rem;
+}
+
+.swap-score-badge { font-weight: 600; color: var(--accent-text); }
+
+.swap-score-bar-bg {
+  background: rgba(var(--glas), 0.08);
+  border-radius: var(--saganta-radius-klein);
+  height: 6px;
+  overflow: hidden;
+  margin-bottom: 0.3rem;
+}
+
+.swap-score-bar-fill {
+  height: 100%;
+  background: var(--accent);
+  border-radius: var(--saganta-radius-klein);
+}
+
+.swap-missing {
+  font-size: var(--saganta-text-klein);
+  color: var(--red);
+  font-weight: 500;
+  margin-bottom: 0.3rem;
+}
+
+.swap-card-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem;
+}
+
+.swap-card-tags .badge {
+  background: rgba(var(--glas), 0.06);
+  color: var(--fg-muted);
+  font-size: var(--saganta-text-klein);
+  padding: 0.1rem 0.4rem;
+  border-radius: var(--saganta-radius-klein);
+}
+
+/* ================================================================
+   SHOPPING LIST
+   ================================================================ */
+
+.shopping-table {
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  box-shadow: var(--shadow);
+}
+
+.shopping-table table {
+  margin-bottom: 0;
+}
+
+.shopping-table th {
+  background: rgba(var(--glas), 0.04);
+}
+
+details { margin-top: 0.5rem; }
+pre { font-size: var(--saganta-text-fein); overflow-x: auto; color: var(--fg-muted); }
+
+/* ================================================================
+   SUPPLEMENT SECTION
+   ================================================================ */
+
+.supplement-section { margin-bottom: 1.75rem; }
+
+.supplement-card {
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
+  padding: 1.25rem;
+  display: flex;
+  gap: 1.5rem;
+  flex-wrap: wrap;
+  box-shadow: var(--shadow);
+}
+
+.supplement-group {
+  flex: 1;
+  min-width: 200px;
+}
+
+.supplement-timing {
+  font-weight: 600;
+  font-size: var(--saganta-text-mittel);
+  margin-bottom: 0.5rem;
+  color: var(--fg);
+}
+
+.supplement-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.35rem;
+  font-size: var(--saganta-text-mittel);
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+  transition: opacity var(--transition-fast), background var(--transition-fast);
+}
+
+.supplement-item:hover {
+  background: rgba(var(--glas), 0.04);
+}
+
+.supplement-item input[type="checkbox"] {
+  accent-color: var(--accent-text);
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+}
+
+.supplement-name {
+  font-weight: 500;
+  color: var(--fg);
+}
+
+.supplement-dose {
+  font-size: var(--saganta-text-klein);
+  color: var(--fg-muted);
+  margin-left: auto;
+}
+
+.supplement-item.taken .supplement-name {
+  opacity: 0.5;
+  text-decoration: line-through;
+}
+
+.supplement-item.taken .supplement-dose {
+  opacity: 0.5;
+  text-decoration: line-through;
+}
+
+/* ================================================================
+   MEAL INSTRUCTIONS
+   ================================================================ */
+
+.meal-instructions {
+  margin-top: 0.4rem;
+  font-size: var(--saganta-text-fein);
+  color: var(--fg-muted);
+}
+
+.meal-instructions summary {
+  cursor: pointer;
+  font-weight: 500;
+  color: var(--fg-muted);
+  user-select: none;
+  transition: color var(--transition-fast);
+  padding: 0.15rem 0;
+}
+
+.meal-instructions summary:hover {
+  color: var(--fg);
+}
+
+.meal-instructions summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--saganta-radius-klein);
+}
+
+.meal-instructions p {
+  margin-top: 0.35rem;
+  line-height: 1.6;
+  white-space: pre-line;
+}
+
+/* ================================================================
+   WEEK VIEW
+   ================================================================ */
+
+.week-section {
+  margin-bottom: 1.25rem;
+}
+
+.week-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 0.4rem;
+}
+
+.week-day {
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-sm);
+  padding: 0.5rem 0.35rem;
+  text-align: center;
+  cursor: pointer;
+  transition: background var(--transition-fast), border-color var(--transition-fast), transform var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.week-day:hover {
+  background: var(--glass-hover);
+  box-shadow: none;
+}
+
+.week-day:active {
+  transform: translateY(0) scale(0.97);
+}
+
+.week-day-today {
+  border-color: var(--accent-text);
+  box-shadow: 0 0 0 1px var(--accent-glow);
+}
+
+.week-day-selected {
+  background: rgba(var(--akzent-k), 0.2);
+  border-color: var(--accent-text);
+}
+
+.week-day-warning {
+  box-shadow: inset 0 -2px 0 rgba(var(--blau-k), 0.8);
+}
+
+.week-day-name {
+  font-weight: 600;
+  font-size: var(--saganta-text-fein);
+  color: var(--fg);
+  margin-bottom: 0.15rem;
+}
+
+.week-day-date {
+  font-size: var(--saganta-text-klein);
+  color: var(--fg-muted);
+  margin-bottom: 0.25rem;
+}
+
+.week-daytype {
+  font-size: var(--saganta-text-klein);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  padding: 0.1rem 0.3rem;
+  border-radius: var(--saganta-radius-klein);
+  margin-bottom: 0.3rem;
+  display: inline-block;
+  color: var(--fg-muted);
+  background: rgba(var(--glas), 0.05);
+}
+
+.week-daytype-arbeit { color: var(--accent-text); background: rgba(var(--akzent-k), 0.15); }
+.week-daytype-schule { color: var(--schule); background: rgba(var(--schule-k), 0.15); }
+.week-daytype-urlaub { color: var(--green); background: rgba(var(--gruen-k), 0.15); }
+.week-daytype-feiertag { color: var(--yellow); background: rgba(var(--gelb-k), 0.15); }
+.week-daytype-krank { color: var(--red); background: rgba(var(--rot-k), 0.15); }
+.week-daytype-wochenende { color: var(--fg); background: rgba(var(--glas), 0.05); }
+
+.week-dots {
+  display: flex;
+  justify-content: center;
+  gap: 3px;
+  flex-wrap: wrap;
+}
+
+.week-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.week-dot-eaten {
+  opacity: 0.4;
+}
+
+/* ================================================================
+   PIN BADGE
+   ================================================================ */
+
+.pin-badge {
+  display: inline-flex;
+  align-items: center;
+  color: var(--accent-text);
+  margin-left: 0.25rem;
+  vertical-align: middle;
+}
+
+/* ================================================================
+   MISSING INGREDIENTS WARNING
+   ================================================================ */
+
+.missing-ingredients {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.35rem;
+  padding: 0.45rem 0.65rem;
+  margin-top: 0.4rem;
+  background: rgba(var(--rot-k), 0.1);
+  border: 1px solid rgba(var(--rot-k), 0.25);
+  border-radius: var(--radius-sm);
+  color: var(--red);
+  font-size: var(--saganta-text-fein);
+  font-weight: 500;
+  cursor: default;
+  position: relative;
+}
+
+.missing-ingredients svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.missing-details {
+  display: none;
+  font-size: var(--saganta-text-klein);
+  font-weight: 400;
+  color: var(--fg-muted);
+  margin-top: 0.25rem;
+}
+
+.missing-ingredients:hover .missing-details {
+  display: block;
+}
+
+/* ================================================================
+   RESPONSIVE
+   ================================================================ */
+
+/* ================================================================
+   TAB BAR (Dashboard Plan/Stats Toggle)
+   ================================================================ */
+
+.tab-bar {
+  display: flex;
+  gap: 0.4rem;
+  margin-bottom: 1.25rem;
+  background: rgba(var(--glas), 0.03);
+  border-radius: var(--radius-md);
+  padding: 0.25rem;
+  border: 1px solid var(--glass-border);
+}
+
+.tab-btn {
+  flex: 1;
+  padding: 0.6rem;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--fg-muted);
+  font-weight: 500;
+  font-size: var(--saganta-text-mittel);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  transition: background var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.tab-btn:hover {
+  background: rgba(var(--glas), 0.06);
+  color: var(--fg);
+  transform: none;
+}
+
+.tab-btn.active {
+  background: rgba(var(--akzent-k), 0.18);
+  border-color: rgba(var(--akzent-k), 0.35);
+  color: var(--accent-text);
+  box-shadow: none;
+}
+
+/* ================================================================
+   DAY COACH
+   ================================================================ */
+
+.coach-hero {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: center;
+  margin-bottom: 1rem;
+  padding: 1.25rem;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
+  background: var(--glass-bg);
+  box-shadow: var(--shadow);
+}
+
+.coach-kicker {
+  color: var(--fg-muted);
+  font-size: var(--saganta-text-fein);
+  margin-bottom: 0.35rem;
+}
+
+.coach-hero h2 {
+  margin-bottom: 0.35rem;
+}
+
+.coach-hero p {
+  color: var(--fg-muted);
+  margin-bottom: 0;
+}
+
+.coach-score {
+  min-width: 108px;
+  aspect-ratio: 1;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--glass-border);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: rgba(var(--glas), 0.04);
+}
+
+.coach-score span {
+  font-size: var(--saganta-text-titel);
+  font-weight: 750;
+  color: var(--accent-text);
+}
+
+.coach-score small {
+  color: var(--fg-muted);
+  font-size: var(--saganta-text-klein);
+}
+
+.coach-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.coach-card {
+  margin-bottom: 0;
+}
+
+.coach-card h3 {
+  margin-bottom: 0.75rem;
+}
+
+.coach-wide {
+  grid-column: 1 / -1;
+}
+
+.coach-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+.coach-metrics div {
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-sm);
+  padding: 0.65rem;
+  background: rgba(var(--glas), 0.035);
+}
+
+.coach-metrics strong {
+  display: block;
+  font-size: var(--saganta-text-gross);
+}
+
+.coach-metrics span {
+  color: var(--fg-muted);
+  font-size: var(--saganta-text-klein);
+}
+
+.coach-actions {
+  padding-left: 1rem;
+  color: var(--fg);
+}
+
+.coach-actions li {
+  margin-bottom: 0.45rem;
+  line-height: 1.55;
+}
+
+.coach-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.55rem 0;
+  border-bottom: 1px solid var(--glass-border);
+}
+
+.coach-line:last-child {
+  border-bottom: 0;
+}
+
+.coach-line span {
+  color: var(--fg-muted);
+}
+
+.coach-line strong {
+  text-align: right;
+  font-weight: 550;
+}
+
+@media (max-width: 720px) {
+  .coach-hero {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .coach-score {
+    width: 100%;
+    aspect-ratio: auto;
+    min-height: 82px;
+  }
+
+  .coach-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ================================================================
+   ADHOC MEAL CARD
+   ================================================================ */
+
+.adhoc-card {
+  border-left-color: var(--yellow) !important;
+}
+
+/* ================================================================
+   ADHOC MODAL FORM
+   ================================================================ */
+
+.adhoc-form label {
+  display: block;
+  font-weight: 500;
+  margin-bottom: 0.25rem;
+  font-size: var(--saganta-text-mittel);
+  color: var(--fg-muted);
+}
+
+.adhoc-form input {
+  width: 100%;
+  padding: 0.55rem 0.85rem;
+  background: rgba(var(--glas), 0.06);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-sm);
+  font-size: var(--saganta-text-basis);
+  color: var(--fg);
+  margin-bottom: 0.75rem;
+  outline: none;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.adhoc-form input:focus {
+  border-color: var(--accent-text);
+  box-shadow: 0 0 0 3px var(--accent-glow);
+}
+
+.adhoc-form input::placeholder {
+  color: var(--fg-muted);
+}
+
+.adhoc-search input {
+  width: 100%;
+  padding: 0.55rem 0.85rem;
+  background: rgba(var(--glas), 0.06);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-sm);
+  font-size: var(--saganta-text-basis);
+  color: var(--fg);
+  margin-bottom: 0.75rem;
+  outline: none;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.adhoc-search input:focus {
+  border-color: var(--accent-text);
+  box-shadow: 0 0 0 3px var(--accent-glow);
+}
+
+.adhoc-search input::placeholder {
+  color: var(--fg-muted);
+}
+
+.adhoc-results {
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+.adhoc-recipe-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.65rem 0.75rem;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.adhoc-recipe-item:hover {
+  background: rgba(var(--glas), 0.08);
+}
+
+.adhoc-recipe-item strong {
+  font-size: var(--saganta-text-mittel);
+  color: var(--fg);
+}
+
+.adhoc-recipe-item .meal-macros {
+  font-size: var(--saganta-text-klein);
+  color: var(--fg-muted);
+  white-space: nowrap;
+  margin-left: 0.5rem;
+}
+
+/* ================================================================
+   STATS TAB
+   ================================================================ */
+
+.stats-period-toggle {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.stats-period-toggle button {
+  flex: 0 0 auto;  /* war `0`: schrumpfte auf das laengste Wort, "7 Tage" brach in zwei Zeilen */
+  padding: 0.4rem 0.85rem;
+  border-radius: var(--radius-sm);
+  background: rgba(var(--glas), 0.06);
+  border: 1px solid var(--glass-border);
+  color: var(--fg-muted);
+  font-weight: 500;
+  font-size: var(--saganta-text-fein);
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.stats-period-toggle button:hover {
+  background: rgba(var(--glas), 0.1);
+  transform: none;
+}
+
+.stats-period-toggle button.active {
+  background: rgba(var(--akzent-k), 0.2);
+  border-color: var(--accent-text);
+  color: var(--accent-text);
+}
+
+.stats-summary {
+  display: flex;
+  gap: 1.5rem;
+  margin-bottom: 1.25rem;
+}
+
+.stats-summary-item {
+  display: flex;
+  flex-direction: column;
+}
+
+.stats-summary-value {
+  font-size: 1.4rem;
+  font-weight: 700;
+  color: var(--accent-text);
+}
+
+.stats-summary-label {
+  font-size: var(--saganta-text-klein);
+  color: var(--fg-muted);
+}
+
+.stats-chart {
+  display: flex;
+  gap: 0.25rem;
+  align-items: flex-end;
+  height: 160px;
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
+  padding: 1rem 0.85rem 0.5rem;
+  box-shadow: var(--shadow);
+}
+
+.stats-bar-col {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: 100%;
+  justify-content: flex-end;
+}
+
+.stats-bar {
+  width: 100%;
+  max-width: 36px;
+  background: linear-gradient(180deg, var(--accent), var(--accent-light));
+  border-radius: 4px 4px 0 0;
+  min-height: 2px;
+  transition: height 0.3s ease;
+}
+
+.stats-bar-label {
+  font-size: var(--saganta-text-klein);
+  color: var(--fg-muted);
+  margin-top: 0.3rem;
+  text-align: center;
+}
+
+/* ================================================================
+   COLLAPSIBLE PROGRESS
+   ================================================================ */
+
+.progress-details > summary {
+  cursor: pointer;
+  user-select: none;
+  list-style: none;
+  margin-bottom: 0.75rem;
+  transition: color var(--transition-fast);
+}
+
+.progress-details > summary:hover {
+  color: var(--fg);
+}
+
+.progress-details > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--saganta-radius-klein);
+}
+
+.progress-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.progress-details > summary::before {
+  content: "▸ ";
+  color: var(--fg-muted);
+  font-size: var(--saganta-text-mittel);
+}
+
+.progress-details[open] > summary::before {
+  content: "▾ ";
+}
+
+.micro-details {
+  margin-top: 0.75rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--glass-border);
+}
+
+.micro-details > summary {
+  cursor: pointer;
+  user-select: none;
+  font-size: var(--saganta-text-mittel);
+  color: var(--fg-muted);
+  font-weight: 500;
+  list-style: none;
+}
+
+.micro-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.micro-details > summary::before {
+  content: "▸ ";
+  font-size: var(--saganta-text-klein);
+}
+
+.micro-details[open] > summary::before {
+  content: "▾ ";
+}
+
+/* ================================================================
+   SUPPLEMENT HINTS & CONDITIONAL BADGE
+   ================================================================ */
+
+.supplement-hint {
+  font-size: var(--saganta-text-klein);
+  color: var(--yellow);
+  display: block;
+  margin-top: 0.15rem;
+}
+
+.supplement-cond-badge {
+  font-size: var(--saganta-text-klein);
+  color: var(--fg-muted);
+  background: rgba(var(--glas), 0.06);
+  padding: 0.1rem 0.35rem;
+  border-radius: var(--saganta-radius-klein);
+  margin-left: 0.25rem;
+  vertical-align: middle;
+}
+
+.supplement-hints-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.5rem 0.75rem;
+  margin-bottom: 0.75rem;
+  background: rgba(var(--gelb-k), 0.1);
+  border: 1px solid rgba(var(--gelb-k), 0.25);
+  border-radius: var(--radius-sm);
+  font-size: var(--saganta-text-fein);
+  color: var(--yellow);
+  font-weight: 500;
+}
+
+/* ================================================================
+   RESPONSIVE
+   ================================================================ */
+
+@media (max-width: 768px) {
+  .top-nav { display: none; }
+  .bottom-nav { display: block; }
+
+  main, .app-container {
+    padding-left: 1rem;
+    padding-right: 1rem;
+    padding-bottom: calc(var(--nav-height) + 1.5rem);
+  }
+
+  h1 { font-size: 1.35rem; }
+
+  main { padding-top: 1rem; }
+
+  .glass-card {
+    padding: 1.1rem;
+  }
+
+  .progress-row {
+    /* `auto` statt fester 80 px. "Kohlenhydrate" braucht bei dieser
+       Schriftgroesse rund 95 px und stiess bei 390 px unmittelbar an den
+       Balken - kein Umbruch, kein Abstand, nur zwei Dinge, die sich
+       beruehren. Mit `auto` nimmt sich die Beschriftung, was sie braucht,
+       und der Balken bekommt den Rest. */
+    grid-template-columns: auto 1fr;
+  }
+  .progress-label { white-space: nowrap; }
+  .progress-bar-wrap { min-width: 0; }
+  .progress-numbers {
+    grid-column: 1 / -1;
+    text-align: left;
+    margin-top: -0.15rem;
+  }
+
+  .profile-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .swap-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .week-grid {
+    grid-template-columns: repeat(7, 1fr);
+    gap: 0.25rem;
+  }
+
+  .week-day {
+    padding: 0.35rem 0.2rem;
+  }
+
+  .week-day-name { font-size: var(--saganta-text-klein); }
+  .week-day-date { font-size: var(--saganta-text-klein); }
+  .week-daytype {
+    font-size: var(--saganta-text-klein); text-transform: none; letter-spacing: 0;
+    padding: 0.1rem 0.15rem; max-width: 100%;
+  }
+
+  .date-nav-label {
+    font-size: var(--saganta-text-basis);
+    min-width: 100px;
+  }
+
+  .modal-content {
+    padding: 1.25rem;
+    border-radius: var(--radius-md);
+  }
+
+  .meal-card {
+    padding: 1rem;
+  }
+
+  .day-status-header {
+    padding: 1.1rem;
+  }
+
+  .goal-hero {
+    padding: 1.25rem;
+  }
+
+  .target-box {
+    padding: 0.75rem;
+  }
+}
+
+@media (min-width: 769px) {
+  .bottom-nav { display: none; }
+  .top-nav { display: flex; }
+
+  main, .app-container {
+    padding-top: 0.5rem;
+  }
+}
+
+/* ================================================================
+   WEEK PLAN PAGE
+   ================================================================ */
+
+.week-plan-grid {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.week-plan-day {
+  padding: 1rem 1.25rem;
+}
+
+.week-plan-day-today {
+  border-color: var(--accent-text);
+  box-shadow: 0 0 0 1px var(--accent-glow);
+}
+
+.week-plan-day-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 0.75rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--glass-border);
+}
+
+.week-plan-day-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.week-plan-weekday {
+  font-weight: 700;
+  font-size: var(--saganta-text-basis);
+  color: var(--fg);
+}
+
+.week-plan-date {
+  font-size: var(--saganta-text-mittel);
+  color: var(--fg-muted);
+}
+
+.week-plan-today-badge {
+  font-size: var(--saganta-text-klein);
+  font-weight: 600;
+  padding: 0.1rem 0.45rem;
+  border-radius: var(--saganta-radius);
+  background: rgba(var(--akzent-k), 0.2);
+  color: var(--accent-text);
+  border: 1px solid rgba(var(--akzent-k), 0.35);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.week-plan-day-summary {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.week-plan-kcal {
+  font-size: var(--saganta-text-mittel);
+  font-weight: 600;
+  color: var(--accent-text);
+}
+
+.week-plan-protein {
+  font-size: var(--saganta-text-fein);
+  font-weight: 500;
+  color: var(--green);
+}
+
+.week-plan-meals {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.week-plan-meal {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0;
+  font-size: var(--saganta-text-mittel);
+}
+
+.week-plan-meal-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.week-plan-meal-label {
+  font-weight: 500;
+  color: var(--fg-muted);
+  min-width: 90px;
+  font-size: var(--saganta-text-fein);
+}
+
+.week-plan-meal-recipe {
+  font-weight: 500;
+  color: var(--fg);
+}
+
+.week-plan-meal-empty {
+  color: var(--fg-muted);
+  font-style: italic;
+  font-size: var(--saganta-text-fein);
+}
+
+.week-plan-meal-eaten {
+  color: var(--green);
+  font-weight: 700;
+  font-size: var(--saganta-text-fein);
+  margin-left: 0.25rem;
+}
+
+.pin-knopf {
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--fg-muted);
+  border-radius: 999px;
+  padding: 0.15rem 0.35rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+}
+.pin-knopf:hover { color: var(--fg); background: var(--saganta-surface-hover); }
+.pin-knopf.pin-an { color: var(--accent-text); border-color: var(--accent-text); }
+
+.week-plan-meal-pinned {
+  color: var(--accent-text);
+  margin-left: 0.15rem;
+  display: inline-flex;
+  align-items: center;
+}
+
+/* Shopping details in week view */
+
+.week-shopping-details {
+  display: flex;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-top: 0.3rem;
+  font-size: var(--saganta-text-fein);
+}
+
+.week-shopping-stock {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: var(--fg-muted);
+}
+
+.week-shopping-tobuy {
+  font-weight: 600;
+  color: var(--yellow);
+}
+
+.week-shopping-sufficient {
+  color: var(--green);
+  font-weight: 500;
+}
+
+/* Nach dem Essen: "öfter / passt / seltener" */
+.rueckmeldung-frage { color: var(--fg-muted); font-size: var(--saganta-text-fein); margin-right: 0.25rem; }
+.rueckmeldung-knopf { padding: 0.35rem 0.7rem; font-size: var(--saganta-text-fein); }
+.rueckmeldung-knopf.aktiv {
+  background: rgba(var(--akzent-k), 0.18);
+  border-color: rgba(var(--akzent-k), 0.45);
+  color: var(--accent-text);
+}
+
+/* Personen je Mahlzeit (Haushalt) */
+.personen-badge {
+  display: inline-block; font-size: var(--saganta-text-klein); padding: 0.1rem 0.45rem; margin-left: 0.25rem;
+  border-radius: var(--saganta-radius); border: 1px solid var(--glass-border); color: var(--fg-muted);
+  background: transparent; font-weight: 500; vertical-align: middle;
+}
+.personen-knopf { cursor: pointer; }
+.personen-knopf:hover { color: var(--fg); border-color: var(--accent); }
+
+
+main.breit { max-width: 1120px; }
+
+.rezept-raster {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 1rem;
+}
+
+.rezept-kachel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  background: var(--saganta-surface-2);
+  border: 1px solid var(--saganta-border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  transition: border-color var(--transition-fast), transform var(--transition-fast);
+}
+.rezept-kachel:hover { border-color: var(--saganta-border-stark); }
+.rezept-kachel:focus-within { border-color: var(--saganta-focus); }
+.rezept-kachel.ist-aus { opacity: 0.6; }
+
+.rezept-kachel-bild { display: block; position: relative; aspect-ratio: 4 / 3; background: var(--saganta-surface-sunken); }
+.rezept-kachel-bild img,
+.rezept-bild img,
+.duell-bild img {
+  width: 100%; height: 100%; display: block; object-fit: cover;
+}
+
+.rezept-passt {
+  position: absolute; left: 0.6rem; bottom: 0.6rem;
+  padding: 0.15rem 0.5rem; border-radius: var(--saganta-radius);
+  font-size: var(--saganta-text-klein); font-weight: 600; font-variant-numeric: tabular-nums;
+  background: rgb(var(--saganta-surface-rgb) / 0.85); color: var(--saganta-text);
+  border: 1px solid var(--saganta-border-stark);
+}
+.rezept-passt.hoch { color: var(--saganta-erfolg); }
+.rezept-passt.tief { color: var(--saganta-muted); }
+
+.rezept-kachel-text { padding: 0.8rem 0.9rem 0.9rem; display: flex; flex-direction: column; gap: 0.3rem; }
+.rezept-kachel h3 { margin: 0; font-size: var(--saganta-text-basis); line-height: 1.3; padding-right: 1.6rem; }
+.rezept-kachel h3 a { color: var(--saganta-text); }
+.rezept-kachel h3 a::after { content: ""; position: absolute; inset: 0; }  /* ganze Kachel klickbar */
+.rezept-kachel h3 a:hover { text-decoration: none; }
+
+.rezept-zahlen {
+  display: flex; flex-wrap: wrap; gap: 0.2rem 0.75rem; margin: 0;
+  font-size: var(--saganta-text-fein); color: var(--saganta-muted); font-variant-numeric: tabular-nums;
+}
+.rezept-zahlen b { color: var(--saganta-text); font-weight: 600; }
+.rezept-tags { margin: 0; font-size: var(--saganta-text-klein); color: var(--saganta-text-dim); }
+.rezept-hinweis { margin: 0; font-size: var(--saganta-text-klein); color: var(--saganta-warnung); }
+
+.rezept-aus-knopf {
+  position: absolute; z-index: 1; top: calc(75% * 0 + 0.5rem); right: 0.5rem;
+  width: 2rem; height: 2rem; display: grid; place-items: center;
+  border-radius: var(--saganta-radius); border: 1px solid var(--saganta-border-stark);
+  background: rgb(var(--saganta-surface-rgb) / 0.8); color: var(--saganta-text);
+  cursor: pointer; opacity: 0; transition: opacity var(--transition-fast);
+}
+.rezept-kachel:hover .rezept-aus-knopf,
+.rezept-aus-knopf:focus-visible,
+.rezept-kachel.ist-aus .rezept-aus-knopf { opacity: 1; }
+@media (hover: none) { .rezept-aus-knopf { opacity: 1; } }
+
+/* ---- Rezeptseite ---- */
+
+.rezept-kopf {
+  display: grid; gap: 1.25rem 1.75rem; align-items: start;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  margin-bottom: 1.5rem;
+}
+.rezept-bild { margin: 0; }
+.rezept-bild img {
+  aspect-ratio: 4 / 3; height: auto; border-radius: var(--radius-md);
+  background: var(--saganta-surface-sunken); border: 1px solid var(--saganta-border);
+}
+.rezept-bild figcaption { margin-top: 0.35rem; font-size: var(--saganta-text-klein); color: var(--saganta-text-dim); }
+.rezept-kopf h1 { margin: 0.1rem 0 1rem; font-size: 1.9rem; }
+
+.rezept-leiste {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr));
+  margin: 0; border: 1px solid var(--saganta-border); border-radius: var(--radius-md);
+  background: var(--saganta-surface-2); overflow: hidden;
+}
+.rezept-leiste > div { padding: 0.6rem 0.7rem; border-right: 1px solid var(--saganta-border); }
+.rezept-leiste > div:last-child { border-right: 0; }
+.rezept-leiste dt { font-size: var(--saganta-text-klein); color: var(--saganta-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.rezept-leiste dd { margin: 0.1rem 0 0; white-space: nowrap; font-size: var(--saganta-text-gross); font-weight: 650; font-variant-numeric: tabular-nums; }
+.rezept-leiste small { font-size: var(--saganta-text-klein); font-weight: 500; color: var(--saganta-muted); }
+.rezept-portion { margin: 0.5rem 0 1rem; font-size: var(--saganta-text-fein); color: var(--saganta-muted); }
+
+.rezept-foto-knoepfe { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.foto-knopf { cursor: pointer; }
+.foto-knopf:focus-within { outline: 2px solid var(--saganta-focus); outline-offset: 2px; }
+.foto-meldung { font-size: var(--saganta-text-fein); color: var(--saganta-muted); }
+
+.rezept-rumpf {
+  display: grid; gap: 0 2rem;
+  grid-template-columns: minmax(220px, 1fr) minmax(0, 2fr);
+}
+.rezept-rumpf > section { margin-bottom: 1.5rem; }
+.rezept-rumpf h2 { margin-top: 0; }
+.rezept-zutaten { grid-row: span 2; }
+
+.zutaten-liste { list-style: none; padding: 0; margin: 0; }
+.zutaten-liste li {
+  display: grid; grid-template-columns: 5.5rem 1fr; gap: 0.75rem;
+  padding: 0.5rem 0; border-bottom: 1px solid var(--saganta-border);
+}
+.zutaten-liste .menge { color: var(--saganta-akzent); font-variant-numeric: tabular-nums; text-align: right; }
+.zutaten-liste .ist-optional { color: var(--saganta-muted); }
+.zutaten-liste small { color: var(--saganta-text-dim); }
+
+.rezept-schritte ol { counter-reset: schritt; list-style: none; padding: 0; margin: 0; }
+.rezept-schritte li {
+  counter-increment: schritt; position: relative;
+  padding: 0 0 1rem 2.6rem; line-height: 1.6;
+}
+.rezept-schritte li::before {
+  content: counter(schritt); position: absolute; left: 0; top: -0.05rem;
+  width: 1.8rem; height: 1.8rem; display: grid; place-items: center;
+  border-radius: var(--saganta-radius); background: rgb(var(--saganta-akzent-rgb) / 0.14);
+  color: var(--saganta-akzent); font-weight: 650; font-size: var(--saganta-text-mittel);
+}
+.rezept-geraete { color: var(--saganta-muted); font-size: var(--saganta-text-mittel); }
+.rezept-geraete p { margin-bottom: 0.3rem; }
+.rezept-fuss { margin-top: 1rem; display: flex; flex-wrap: wrap; gap: 0.5rem 0.75rem; align-items: center; }
+
+@media (max-width: 768px) {
+  .rezept-kopf, .rezept-rumpf { grid-template-columns: 1fr; }
+  .rezept-kopf h1 { font-size: 1.5rem; }
+  .rezept-raster { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 0.75rem; }
+  .rezept-kachel-text { padding: 0.6rem 0.7rem 0.75rem; }
+  .rezept-kachel h3 { font-size: var(--saganta-text-mittel); }
+}
+
+/* ---- Dashboard und Tausch: kleines Bild am Gericht ---- */
+
+.meal-recipe.mit-bild { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 0.85rem; align-items: start; }
+.meal-bild { display: block; aspect-ratio: 1; border-radius: var(--radius-sm); overflow: hidden; background: var(--saganta-surface-sunken); }
+.meal-bild img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.meal-recipe-text { min-width: 0; display: flex; flex-direction: column; gap: 0.25rem; }
+.meal-name { color: var(--saganta-text); }
+.meal-card.eaten .meal-bild { opacity: 0.55; filter: grayscale(0.4); }
+.swap-card-bild { display: block; width: calc(100% + 1.9rem); margin: -0.95rem -0.95rem 0.6rem; aspect-ratio: 16 / 9; object-fit: cover; }
+.swap-card { overflow: hidden; }
+@media (max-width: 420px) { .meal-recipe.mit-bild { grid-template-columns: 64px minmax(0, 1fr); gap: 0.7rem; } }
+
+/* ---- Duell (vorher als <style> in duell.html) ---- */
+
+.duell-kopf h1 { margin-bottom: 0.35rem; }
+.duell-hinweis { color: var(--saganta-muted); font-size: var(--saganta-text-mittel); margin: 0 0 1rem; max-width: 60ch; }
+.duell-reiter { display: flex; gap: 0.4rem; margin-bottom: 1.1rem; max-width: 520px; }
+.duell-reiter .tab-btn { flex: 1; }
+
+.duell-paar, .duell-wahl { max-width: 760px; }
+.duell-paar {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 0.75rem; align-items: center;
+}
+.duell-oder { color: var(--saganta-text-dim); font-size: var(--saganta-text-fein); text-transform: uppercase; letter-spacing: 0.08em; }
+.duell-spalte { display: flex; flex-direction: column; min-width: 0; }
+
+.duell-karte, .wahl-karte {
+  position: relative; display: flex; flex-direction: column; text-align: left;
+  padding: 0; overflow: hidden; border-radius: var(--radius-md);
+  background: var(--saganta-surface-2); border: 1px solid var(--saganta-border);
+  color: var(--saganta-text); cursor: pointer; font: inherit;
+  transition: border-color var(--transition-fast), transform var(--transition-fast), box-shadow var(--transition-fast);
+}
+.duell-karte:hover, .duell-karte:focus-visible,
+.wahl-karte:hover, .wahl-karte:focus-visible {
+  border-color: var(--saganta-akzent);
+  box-shadow: none;
+}
+.duell-karte:active, .wahl-karte:active { transform: scale(0.985); }
+.duell-karte, .wahl-karte { align-items: stretch; width: 100%; }
+.duell-bild { display: block; width: 100%; aspect-ratio: 4 / 3; background: var(--saganta-surface-sunken); }
+.duell-karte-text { display: flex; flex-direction: column; gap: 0.35rem; padding: 0.8rem 0.9rem 0.9rem; }
+.duell-karte strong, .wahl-karte strong { font-size: var(--saganta-text-basis); line-height: 1.3; }
+.duell-karte.ist-zutat { min-height: 8.5rem; justify-content: center; }
+.duell-karte.ist-zutat .duell-karte-text { padding: 1.1rem; }
+.duell-karte.ist-zutat strong { font-size: var(--saganta-text-gross); }
+.duell-info { color: var(--saganta-muted); font-size: var(--saganta-text-fein); }
+.duell-taste { color: var(--saganta-muted); font-size: var(--saganta-text-klein); }
+
+.duell-unter { display: flex; gap: 0.75rem; flex-wrap: wrap; margin-top: 0.4rem; }
+.duell-unter button {
+  background: none; border: none; padding: 0.35rem 0; color: var(--saganta-muted);
+  font: inherit; font-size: var(--saganta-text-fein); text-decoration: underline; cursor: pointer;
+}
+.duell-unter button:hover { color: var(--saganta-text); }
+
+.wahl-raster { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.75rem; }
+.wahl-karte.ist-gewaehlt { border-color: var(--saganta-akzent); box-shadow: 0 0 0 2px rgb(var(--saganta-akzent-rgb) / 0.55); }
+.wahl-karte.ist-gewaehlt .duell-bild { opacity: 0.92; }
+.wahl-marke {
+  position: absolute; top: 0.5rem; right: 0.5rem; width: 1.9rem; height: 1.9rem;
+  display: grid; place-items: center; border-radius: var(--saganta-radius); font-weight: 700;
+  border: 2px solid rgb(var(--saganta-text-rgb) / 0.7); background: rgb(var(--saganta-surface-rgb) / 0.55);
+}
+.wahl-karte.ist-gewaehlt .wahl-marke {
+  background: var(--saganta-akzent); color: var(--saganta-auf-messing); border-color: var(--saganta-akzent);
+}
+.wahl-fertig { margin-top: 0.9rem; min-width: 12rem; }
+.wahl-fertig:disabled { opacity: 0.55; cursor: default; }
+
+.duell-karte, .stapel-karte { touch-action: pinch-zoom; }
+.duell-karte[data-wisch="kenne"], .stapel-karte[data-wisch="eher_nicht"] { border-style: dashed; border-color: var(--saganta-muted); }
+.duell-karte[data-wisch="will"], .stapel-karte[data-wisch="nie"] { border-color: var(--saganta-warnung); }
+.stapel-karte[data-wisch="ja"], .stapel-karte[data-wisch="unbedingt"] { border-color: var(--saganta-akzent); }
+.duell-stapel { max-width: 460px; display: flex; flex-direction: column; gap: 0.75rem; }
+.stapel-karte {
+  display: flex; flex-direction: column; overflow: hidden; user-select: none;
+  border-radius: var(--radius-md); background: var(--saganta-surface-2);
+  border: 2px solid var(--saganta-border); color: var(--saganta-text);
+}
+.stapel-karte strong { font-size: var(--saganta-text-gross); line-height: 1.3; }
+.stapel-antworten { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.5rem; }
+.stapel-antworten button { min-height: 3rem; justify-content: center; white-space: nowrap; padding-left: 0.4rem; padding-right: 0.4rem; gap: 0.35rem; }
+.stapel-leer { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.duell-hilfe { margin-top: 0.75rem; font-size: var(--saganta-text-fein); }
+@media (pointer: coarse) { .duell-hilfe { display: none; } }
+
+.duell-leiste { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; margin-top: 1rem; }
+.duell-leiste [hidden] { display: none; }
+.duell-zaehler { margin-left: auto; color: var(--saganta-text-dim); font-size: var(--saganta-text-fein); font-variant-numeric: tabular-nums; }
+.duell-meldung { min-height: 1.4em; color: var(--saganta-muted); font-size: var(--saganta-text-mittel); margin-top: 0.5rem; }
+
+.duell-rangliste { margin-top: 1.5rem; max-width: 560px; }
+.duell-rangliste summary { cursor: pointer; font-weight: 600; }
+.duell-rangliste ol { padding-left: 1.6rem; margin: 0.75rem 0; }
+.duell-rangliste li {
+  display: grid; grid-template-columns: minmax(0, 1fr) 6rem 2rem 2.6rem; gap: 0.6rem; align-items: center;
+  padding: 0.25rem 0;
+}
+.duell-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.duell-balken { height: 0.4rem; border-radius: var(--saganta-radius); background: var(--saganta-surface-sunken); overflow: hidden; }
+.duell-balken span { display: block; height: 100%; background: var(--saganta-akzent); }
+.duell-wert { color: var(--saganta-muted); font-variant-numeric: tabular-nums; text-align: right; }
+/* Bewegung seit 30 Tagen: Pfeil und Zahl tragen die Aussage, die Farbe nur die Richtung. */
+.duell-bewegung { font-size: 0.8rem; color: var(--saganta-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.duell-bewegung.hoch { color: var(--saganta-erfolg); }
+.duell-bewegung.runter { color: var(--saganta-fehler); }
+
+@media (max-width: 640px) {
+  .duell-paar { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.6rem; align-items: start; }
+  .duell-oder { display: none; }
+  .duell-karte-text { padding: 0.6rem 0.65rem 0.7rem; }
+  .duell-karte strong, .wahl-karte strong { font-size: var(--saganta-text-mittel); }
+  .duell-taste { display: none; }
+  .wahl-raster { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; }
+  .duell-zaehler { margin-left: 0; width: 100%; }
+  .stapel-antworten { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* Ein sichtbarer Fokus fuer alles, was die Tastatur erreicht. */
+a:focus-visible,
+summary:focus-visible,
+select:focus-visible,
+[role="button"]:focus-visible,
+.supplement-pill:focus-within {
+  outline: 2px solid var(--saganta-focus);
+  outline-offset: 2px;
+}
+
+/* Feld bleibt fokussierbar (vorher display:none, also ohne Tastatur nicht
+   abhakbar); sichtbar ist nur die Pille. */
+.supplement-pill { position: relative; }
+.supplement-pill input {
+  position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none;
+}
+
+/* Entfernen-Kreuz an ausgeschlossenen Zutaten: jetzt ein Knopf statt einer
+   Spanne mit onclick, ohne die Akzentflaeche der Knopf-Vorgabe. */
+.chip-remove {
+  background: none; color: inherit; border: none; padding: 0 0.15rem; margin-left: 0.25rem;
+  font: inherit; font-size: var(--saganta-text-basis); line-height: 1; cursor: pointer; box-shadow: none;
+}
+.chip-remove:hover { transform: none; box-shadow: none; color: var(--fg); }
+
+.zurueck-link { display: inline-flex; align-items: center; }
+
+/* Knopfreihe: bricht am Handy sauber um statt mit Randabstand eingerueckt. */
+.knopf-leiste { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1rem; }
+
+@media (pointer: coarse) {
+  button, .btn, .btn-secondary, .btn-danger, .tab-btn, .date-nav-btn, .date-nav-today,
+  .filter-chip, .supplement-pill, .personen-knopf, .zurueck-link,
+  select, textarea,
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="hidden"]) {
+    min-height: var(--ziel);
+  }
+  .date-nav-btn, .btn-swap-icon, .modal-close, .chip-remove {
+    min-width: var(--ziel); min-height: var(--ziel); justify-content: center;
+  }
+  .btn-swap-icon { width: var(--ziel); height: var(--ziel); }
+  .date-nav-btn { display: inline-flex; align-items: center; }
+  summary { padding-block: 0.65rem; }
+  input[type="checkbox"], input[type="radio"] { width: 22px; height: 22px; }
+  input[type="range"] { height: var(--ziel); }
+  /* Ein Label um ein Kaestchen ist die Tippflaeche. */
+  label:has(> input[type="checkbox"]) { min-height: var(--ziel); display: inline-flex; align-items: center; gap: 0.5rem; }
+  .filter-chip:has(> input[type="checkbox"]) { min-height: var(--ziel); }
+  .rezept-aus-knopf { width: var(--ziel); height: var(--ziel); padding: 0; }
+  .duell-unter button { min-height: var(--ziel); padding: 0 0.25rem; }
+  .adhoc-recipe-item { min-height: var(--ziel); }
+  .meal-instructions summary, .progress-details > summary, .micro-details > summary,
+  .duell-rangliste summary { min-height: var(--ziel); padding-block: 0.6rem; }
+  /* Der Rezeptname ist der einzige Weg zur Rezeptseite (das Bild daneben ist
+     aria-hidden): Trefferflaeche unsichtbar auf 44 px. */
+  .meal-name { position: relative; }
+  .meal-name::before { content: ""; position: absolute; left: 0; right: 0; top: -12px; height: var(--ziel); }
+}
+
+.meldeleiste {
+  position: fixed; z-index: 10000; left: 0; right: 0;
+  bottom: calc(1rem + env(safe-area-inset-bottom));
+  display: flex; flex-direction: column; align-items: center; gap: 0.5rem;
+  padding: 0 0.75rem; pointer-events: none;
+}
+.meldung {
+  pointer-events: auto;
+  display: flex; align-items: center; gap: 0.5rem;
+  width: 100%; max-width: 480px;
+  padding: 0.35rem 0.35rem 0.35rem 0.9rem;
+  background: var(--saganta-surface-2); color: var(--saganta-text);
+  border: 1px solid var(--saganta-border-stark); border-left: 3px solid var(--saganta-akzent);
+  border-radius: var(--radius-sm); box-shadow: var(--shadow);
+  font-size: var(--saganta-text-mittel); line-height: 1.35;
+  animation: fadeInUp 0.2s ease-out both;
+}
+.meldung > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.meldung-fehler { border-left-color: var(--saganta-fehler); }
+.meldung-fehler > span { color: var(--saganta-text); }
+.meldung-zu {
+  flex: none; width: var(--ziel); height: var(--ziel); padding: 0; justify-content: center;
+  background: none; color: var(--saganta-muted); border-radius: var(--radius-sm); box-shadow: none;
+}
+.meldung-zu:hover { background: var(--saganta-surface-hover); color: var(--saganta-text); transform: none; box-shadow: none; }
+@media (max-width: 768px) {
+  .meldeleiste { bottom: calc(var(--nav-height) + 0.75rem + env(safe-area-inset-bottom)); }
+}
+
+/* Kennzahlen der Rezeptseite: fuenf feste Spalten statt auto-fit. Vorher war
+   "KOHLENH." in Versalien abgeschnitten und bei 390 px stand "Fett" allein in
+   einer zweiten Zeile. Normale Schreibung braucht weniger Breite. */
+.rezept-leiste { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.rezept-leiste > div { padding: var(--saganta-abstand-2); min-width: 0; }
+.rezept-leiste dt { text-transform: none; letter-spacing: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Bearbeiten und Loeschen stehen in einer Zeile, gleich hoch. */
+.rezept-fuss form { display: contents; }
+
+@media (max-width: 480px) {
+  .rezept-leiste { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .rezept-leiste > div { border-bottom: 1px solid var(--saganta-border); }
+  .rezept-leiste > div:nth-child(3) { border-right: 0; }
+
+  /* Wochenkopf: Datum in einer Zeile, kleiner. */
+  .date-nav { flex-wrap: wrap; row-gap: var(--saganta-abstand-2); }
+  .date-nav-label { font-size: var(--saganta-text-mittel); white-space: nowrap; min-width: 0; }
+}
+
+/* ================================================================
+   MEINE KÜCHE (Profil): Geraete als Kacheln, Stand als Balken
+   ================================================================ */
+
+.kueche-kopf {
+  display: flex; flex-wrap: wrap; align-items: baseline;
+  justify-content: space-between; gap: 0.5rem 1rem;
+}
+.kueche-stand { display: grid; gap: 0.3rem; min-width: 14rem; }
+.kueche-zahl { font-size: var(--saganta-text-fein); color: var(--fg-muted); }
+.kueche-zahl b { color: var(--fg); font-weight: var(--saganta-gewicht-halbfett); }
+.kueche-balken {
+  display: block; height: 6px; border-radius: var(--saganta-radius-pille);
+  background: rgba(var(--glas), 0.08); overflow: hidden;
+}
+.kueche-balken > span {
+  display: block; height: 100%; border-radius: inherit;
+  background: var(--accent-text); transition: width var(--transition-fast);
+}
+.kueche-erklaerung {
+  color: var(--fg-muted); font-size: var(--saganta-text-fein);
+  margin: 0.5rem 0 1rem; max-width: 60ch;
+}
+.kueche-rubrik {
+  font-size: var(--saganta-text-klein); text-transform: uppercase; letter-spacing: 0.06em;
+  color: var(--fg-subtle); margin: 1rem 0 0.5rem;
+}
+.geraete-raster {
+  display: grid; gap: 0.5rem;
+  grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr));
+}
+.geraet-kachel {
+  position: relative; display: flex; align-items: center; gap: 0.6rem;
+  min-height: var(--saganta-tippflaeche); padding: 0.55rem 0.7rem;
+  border-radius: var(--saganta-radius); border: 1px solid var(--glass-border);
+  background: rgba(var(--glas), 0.04); cursor: pointer;
+  transition: background var(--transition-fast), border-color var(--transition-fast);
+}
+.geraet-kachel:hover { background: rgba(var(--glas), 0.08); }
+.geraet-kachel input[type="checkbox"] { position: absolute; opacity: 0; pointer-events: none; }
+.geraet-kachel:has(input:focus-visible) { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.geraet-haken {
+  flex: none; width: 1.15rem; height: 1.15rem; border-radius: var(--saganta-radius-klein);
+  border: 1.5px solid var(--fg-subtle); display: grid; place-items: center;
+}
+.geraet-kachel.hat {
+  border-color: rgba(var(--akzent-k), 0.55); background: rgba(var(--akzent-k), 0.12);
+}
+.geraet-kachel.hat .geraet-haken { background: var(--accent); border-color: var(--accent); }
+.geraet-kachel.hat .geraet-haken::after {
+  content: ""; width: 0.32rem; height: 0.6rem; margin-top: -0.12rem;
+  border: solid var(--auf-akzent); border-width: 0 2px 2px 0; transform: rotate(45deg);
+}
+.geraet-text { display: grid; min-width: 0; line-height: var(--saganta-zeile-eng); }
+.geraet-name { font-weight: var(--saganta-gewicht-mittel); color: var(--fg); }
+.geraet-zusatz { font-size: var(--saganta-text-klein); color: var(--fg-muted); }
+.geraet-gewinn { color: var(--accent-text); font-weight: var(--saganta-gewicht-mittel); }
+.geraet-kachel:not(.hat) .geraet-name { color: var(--fg-muted); }
+.kueche-neu {
+  padding: 0.75rem; margin-bottom: 1rem; border-radius: var(--saganta-radius);
+  background: var(--saganta-warnung-flaeche); border: 1px solid rgb(var(--saganta-warnung-rgb) / .45);
+}
+.kueche-neu h3 { margin: 0 0 0.2rem; font-size: var(--saganta-text-mittel); color: var(--saganta-warnung); }
+.kueche-neu p { margin: 0 0 0.6rem; font-size: var(--saganta-text-fein); color: var(--fg-muted); }
+.kueche-grund { margin-top: 1rem; }
+.kueche-grund summary { cursor: pointer; font-weight: var(--saganta-gewicht-mittel); margin-bottom: 0.5rem; }
+.kueche-grund summary span { color: var(--fg-muted); font-weight: var(--saganta-gewicht); font-size: var(--saganta-text-fein); margin-left: 0.4rem; }
+.kueche-fuss { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1rem; align-items: center; }
+
+/* Rezeptliste: Hinweis auf neue Geraete und der Kuechen-Schalter */
+.kueche-hinweis {
+  display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; align-items: center;
+  padding: 0.6rem 0.8rem; margin: 0.5rem 0 1rem; border-radius: var(--saganta-radius);
+  background: var(--saganta-warnung-flaeche); border: 1px solid rgb(var(--saganta-warnung-rgb) / .45);
+  font-size: var(--saganta-text-fein);
+}
+.kueche-hinweis a { color: var(--saganta-warnung); font-weight: var(--saganta-gewicht-mittel); }
+.rezept-geraete .geraet-ersatz { color: var(--fg-muted); font-size: var(--saganta-text-fein); }
+
+body {
+  background-image: var(--saganta-nebel);
+  background-attachment: fixed;
+}
+h1 {
+  font-family: var(--saganta-schrift-mono);
+  background-image: var(--saganta-verlauf);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 10px rgb(255 160 0 / 0.35));
+}
+
+.kat-pille {
+  display: inline-block;
+  padding: 0.05rem 0.55rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.swap-saison-hinweis {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: var(--saganta-text-klein);
+  color: var(--fg-muted);
+}

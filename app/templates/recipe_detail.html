@@ -1,0 +1,122 @@
+{% extends "base.html" %}
+{% block title %}{{ recipe.name }}{% endblock %}
+{% block content %}
+
+{% if flash %}
+<div class="flash meldung{% if flash_art == 'fehler' %} meldung-fehler{% else %} meldung-erfolg{% endif %}" role="{% if flash_art == 'fehler' %}alert{% else %}status{% endif %}">{{ flash }}</div>
+{% endif %}
+
+<header class="rezept-kopf">
+  <figure class="rezept-bild">
+    <img id="rezept-bild" src="{{ recipe.bild_url }}" alt="{{ recipe.name }}" width="800" height="600">
+    {% if recipe.bild_hinweis %}<figcaption>{{ recipe.bild_hinweis }}</figcaption>{% endif %}
+  </figure>
+  <div class="rezept-kopf-text">
+    {% if recipe.tags %}<p class="rezept-tags">{{ recipe.tags | map("tag_wort") | join(" · ") }}</p>{% endif %}
+    <h1>{{ recipe.name }}</h1>
+    {% set n = recipe.nutrition_per_portion %}
+    <dl class="rezept-leiste">
+      <div><dt>Zeit</dt><dd>{{ recipe.cook_time_min }}<small> min</small></dd></div>
+      {% if n %}
+      <div><dt>Energie</dt><dd>{{ n.kcal | int }}<small> kcal</small></dd></div>
+      <div><dt>Protein</dt><dd>{{ n.protein_g | round | int }}<small> g</small></dd></div>
+      <div><dt>Kohlenh.</dt><dd>{{ n.carbs_g | round | int }}<small> g</small></dd></div>
+      <div><dt>Fett</dt><dd>{{ n.fat_g | round | int }}<small> g</small></dd></div>
+      {% endif %}
+    </dl>
+    <p class="rezept-portion">Nährwerte für {{ "eine Portion" if recipe.portions_default == 1 else recipe.portions_default ~ " Portionen" }}{% if n and n.fiber_g %}, dazu {{ ("%.1f" | format(n.fiber_g)) | replace(".", ",") | replace(",0", "") }} g Ballaststoffe{% endif %}.</p>
+    <div class="rezept-foto-knoepfe">
+      <label class="btn-secondary foto-knopf">
+        <input type="file" id="foto-datei" accept="image/*" hidden>
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z"/><circle cx="12" cy="13" r="3"/></svg>
+        <span>{{ "Foto ersetzen" if recipe.bild_art == "foto" else "Eigenes Foto" }}</span>
+      </label>
+      {% if recipe.bild_art == "foto" %}
+      <button type="button" class="btn-secondary" id="foto-weg">Foto entfernen</button>
+      {% endif %}
+      <span id="foto-meldung" class="foto-meldung" role="status"></span>
+    </div>
+  </div>
+</header>
+
+<div class="rezept-rumpf">
+{% if ingredients %}
+<section class="rezept-zutaten">
+  <h2>Zutaten</h2>
+  <ul class="zutaten-liste">
+    {% for i in ingredients %}
+    <li{% if i.optional %} class="ist-optional"{% endif %}>
+      <span class="menge">{{ ("%.1f" | format(i.amount)) | replace(".0", "") | replace(".", ",") }} {{ {"piece": "Stück"}.get(i.unit, i.unit) }}</span>
+      <span class="name">{{ i.name }}{% if i.optional %} <small>optional</small>{% endif %}</span>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% if recipe.techniken or recipe.geraete %}
+<section>
+  <h2>Techniken und Geräte</h2>
+  <div class="rezept-geraete">
+    {% if recipe.techniken %}<p>Techniken: {{ recipe.techniken | join(", ") }}</p>{% endif %}
+    {% if recipe.geraete %}<p>Geräte: {{ recipe.geraete | join(", ") }}</p>{% endif %}
+    {% set fehlt = kueche.luecken(recipe.geraete) %}
+    {% set statt = kueche.ersetzt(recipe.geraete) %}
+    {% if fehlt %}<p style="color:var(--fg-muted)">Fehlt in deiner Küche: {{ fehlt | join(", ") }}. Dieses Rezept wird nicht geplant. <a href="/profil#kueche">Geräte ändern</a></p>{% endif %}
+    {% if statt %}<p class="geraet-ersatz">Geht auch so: {% for g, e in statt.items() %}{{ e }} statt {{ g }}{{ ", " if not loop.last }}{% endfor %}.</p>{% endif %}
+  </div>
+</section>
+{% endif %}
+
+{% if recipe.instructions %}
+<section class="rezept-schritte">
+  <h2>Zubereitung</h2>
+  {% set schritte = recipe.instructions.split("\n") | map("trim") | select | list %}
+  {% if schritte | length > 1 %}
+  <ol>{% for s in schritte %}<li>{{ s }}</li>{% endfor %}</ol>
+  {% else %}
+  <p>{{ recipe.instructions }}</p>
+  {% endif %}
+</section>
+{% endif %}
+</div>
+
+<p class="rezept-fuss">
+  {% if recipe.aus_vault %}
+  <span style="color:var(--fg-muted)">Aus dem gemeinsamen Rezept-Katalog, gepflegt im Rezept-Vault.</span>
+  {% else %}
+  <a class="btn" href="/rezepte/{{ recipe.id }}/bearbeiten">Bearbeiten</a>
+  <form method="post" action="/rezepte/{{ recipe.id }}/loeschen"
+        onsubmit="return confirm('Rezept wirklich löschen?')">
+    <button type="submit" class="btn-danger">Löschen</button>
+  </form>
+  {% endif %}
+  <a href="/rezepte" class="zurueck-link" style="margin-left:0.75rem">Zurück zur Liste</a>
+</p>
+<script>
+(function () {
+  var datei = document.getElementById('foto-datei');
+  var weg = document.getElementById('foto-weg');
+  var meldung = document.getElementById('foto-meldung');
+  var pfad = '/recipes/{{ recipe.id }}/foto';
+  function fertig(r) {
+    return r.json().catch(function () { return {}; }).then(function (d) {
+      if (!r.ok) throw new Error(d.error || d.detail || ('HTTP ' + r.status));
+      location.reload();
+    });
+  }
+  function fehler(e) { meldung.textContent = 'Nicht gespeichert: ' + e.message; }
+  datei.addEventListener('change', function () {
+    if (!datei.files.length) return;
+    var form = new FormData();
+    form.append('datei', datei.files[0]);
+    meldung.textContent = 'Wird hochgeladen …';
+    fetch(pfad, { method: 'POST', body: form }).then(fertig).catch(fehler);
+  });
+  if (weg) weg.addEventListener('click', function () {
+    if (!confirm('Eigenes Foto entfernen?')) return;
+    fetch(pfad, { method: 'DELETE' }).then(fertig).catch(fehler);
+  });
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Rezept importieren{% endblock %}
+{% block content %}
+<h1>Rezept importieren</h1>
+
+<div class="glass-card">
+<p>Rezepttext einfügen, oder den Seitenquelltext einer Rezeptseite (im Browser „Seitenquelltext anzeigen“, alles markieren, kopieren). Seiten mit schema.org-Rezept liefern Name, Portionen, Zeit, Zutaten und Schritte; sonst gilt die erste Zeile als Name und die Abschnitte „Zutaten“ und „Zubereitung“.</p>
+<p>Es wird nichts aus dem Netz geladen und noch nichts gespeichert. Danach siehst du das Rezept im Formular, Zeilen ohne sichere Zuordnung sind markiert. Das Rezept ist privat.</p>
+{% if fehler %}<div class="flash meldung meldung-fehler" role="alert">{{ fehler }}</div>{% endif %}
+<form method="post" action="/rezepte/import">
+  <label for="text">Text</label>
+  <textarea id="text" name="text" rows="14" required placeholder="Linsensuppe&#10;Für 2 Portionen&#10;Zutaten&#10;200 g Linsen&#10;1 Zwiebel&#10;Zubereitung&#10;Zwiebel würfeln …">{{ text }}</textarea>
+  <button type="submit">Lesen</button>
+</form>
+</div>
+
+<p style="margin-top:1rem;"><a href="/rezepte" class="zurueck-link">Abbrechen</a></p>
+{% endblock %}

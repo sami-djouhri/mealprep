@@ -1,0 +1,614 @@
+{% extends "base.html" %}
+{% block title %}Duell · MealPrep{% endblock %}
+{% block content %}
+<header class="duell-kopf">
+  <h1>Duell</h1>
+  <p class="duell-hinweis" id="duell-erklaerung">Was isst du lieber? Tippe auf eins der beiden. Daraus lernt der Plan, was öfter kommt.</p>
+</header>
+
+<div class="duell-reiter" role="tablist">
+  <button class="tab-btn active" data-modus="rezept" role="tab" aria-selected="true">Gerichte</button>
+  <button class="tab-btn" data-modus="zutat" role="tab" aria-selected="false">Zutaten</button>
+  <button class="tab-btn" data-modus="wahl" role="tab" aria-selected="false">Drei aus sechs</button>
+  <button class="tab-btn" data-modus="stapel" role="tab" aria-selected="false">Stapel</button>
+</div>
+
+<div id="duell-feld" aria-live="polite"></div>
+
+<div class="duell-leiste">
+  <button class="btn-secondary" id="duell-gleich">Gleich gut</button>
+  <button class="btn-secondary" id="duell-weiter">Überspringen</button>
+  <button class="btn-secondary" id="duell-zurueck" disabled>Zurück</button>
+  <span id="duell-zaehler" class="duell-zaehler"></span>
+</div>
+<p id="duell-meldung" class="duell-meldung" role="status"></p>
+<p id="duell-hilfe" class="duell-hinweis duell-hilfe"></p>
+
+<details id="duell-rangliste" class="duell-rangliste">
+  <summary>Rangliste</summary>
+  <ol id="duell-liste"></ol>
+  <p id="duell-rest" class="duell-hinweis"></p>
+</details>
+
+<script>
+(function () {
+  // Namen kommen aus dem Rezept-Vault und aus Open Food Facts: nur als
+  // Text in DOM-Knoten, nie per innerHTML (Lehre aus dem Profil, 45ca1de).
+  var GRUPPEN_FRAGE = {
+    'Obst': 'Welches Obst lieber?', 'Gemüse': 'Welches Gemüse lieber?',
+    'Hülsenfrüchte': 'Welche Hülsenfrucht lieber?', 'Getreide': 'Welche Beilage lieber?',
+    'Fleisch': 'Welches Fleisch lieber?', 'Fisch': 'Welcher Fisch lieber?',
+    'Milch': 'Welches Milchprodukt lieber?', 'Nüsse': 'Welche Nüsse lieber?',
+    'Gewürze': 'Welches Gewürz lieber?'
+  };
+  var ERKLAERUNG = {
+    rezept: 'Was isst du lieber? Tippe auf eins der beiden. Daraus lernt der Plan, was öfter kommt.',
+    zutat: 'Welche Zutat magst du lieber? Sie wirkt auf jedes Gericht, in dem sie steckt.',
+    wahl: 'Worauf hast du diese Woche Lust? Wähle drei der sechs Gerichte. Eine Runde zählt wie drei Duelle.',
+    stapel: 'Ein Gericht nach dem anderen: Lust drauf? Ja und Eher nicht zählen halb so viel wie ein Duell, Unbedingt wie ein ganzes. Nie blendet es aus.'
+  };
+  // Tasten und Gesten wie im medien-Duell (Owner 2026-11-07): im Duell Bild↑ =
+  // kenn ich nicht, Bild↓ = will ich nicht, danach ←/→ für die Seite; Wischen auf
+  // der Karte hoch/runter genauso. Im Stapel → Ja, ← Eher nicht, ↑ Unbedingt, ↓ Nie.
+  var HILFE = {
+    rezept: 'Tasten: ← / → wählt, ↑ gleich gut, ↓ überspringen, Bild↑ dann ←/→ kenn ich nicht, Bild↓ dann ←/→ will ich nicht. Am Handy: Karte hochwischen = kenn ich nicht, runter = will ich nicht.',
+    zutat: 'Tasten: ← / → wählt, ↑ gleich gut, ↓ überspringen, Bild↑ dann ←/→ kenn ich nicht. Am Handy: Karte hochwischen = kenn ich nicht.',
+    wahl: '',
+    stapel: 'Tasten: → Ja, ← Eher nicht, ↑ Unbedingt, ↓ Nie, K kenn ich nicht, Leertaste überspringt. Am Handy in dieselbe Richtung wischen.'
+  };
+  var STAPEL = [
+    ['eher_nicht', 'Eher nicht', '←'], ['nie', 'Nie', '↓'],
+    ['unbedingt', 'Unbedingt', '↑'], ['ja', 'Ja', '→']
+  ];
+  var STAPEL_TASTE = { ArrowUp: 'unbedingt', ArrowRight: 'ja', ArrowLeft: 'eher_nicht', ArrowDown: 'nie' };
+  var stapelKarte = null;
+  var stapelGehabt = [];   // in dieser Sitzung schon gezeigt (beantwortet oder übersprungen)
+  var wartet = null;       // Bild↑/↓ gedrückt, Seite noch offen
+  var belegt = false;      // ein Doppeltipp darf nicht zwei Antworten buchen (Duell, Wahl, Stapel)
+  var WISCH = 60;
+  var modus = 'rezept';
+  var paar = null;
+  var runde = null;
+  var gewaehlt = [];
+  var verlauf = [];  // {id | kennung, text, paar?, modus}
+  // Vorrat (2026-12-06): die nächsten Paare liegen bereit, nach dem Tipp wartet nur
+  // die Buchung. Je Reiter eigener Vorrat; was übersprungen oder weggeklickt wurde und
+  // was in dieser Sitzung schon dran war, fällt heraus.
+  var VORRAT_ZIEL = 3;
+  var vorrat = { rezept: [], zutat: [] };
+  var ohne = { rezept: [], zutat: [] };      // übersprungen, geht als ``ohne`` an den Server
+  var gehabt = { rezept: {}, zutat: {} };    // Paar-Schlüssel, in dieser Sitzung gezeigt
+  var nachladen = { rezept: null, zutat: null };
+  var zaehler = 0;
+  var el = function (id) { return document.getElementById(id); };
+
+  function knoten(tag, klasse, text) {
+    var n = document.createElement(tag);
+    if (klasse) n.className = klasse;
+    if (text !== undefined) n.textContent = text;
+    return n;
+  }
+
+  function bild(k) {
+    var rahmen = knoten('span', 'duell-bild');
+    var img = knoten('img');
+    img.src = k.bild_url; img.alt = ''; img.width = 400; img.height = 300;
+    img.decoding = 'async';
+    rahmen.appendChild(img);
+    return rahmen;
+  }
+
+  function zahlen(k) {
+    var p = knoten('span', 'rezept-zahlen');
+    [[k.kcal, ' kcal'], [k.protein_g, ' g Protein'], [k.kochzeit_min, ' min']].forEach(function (z) {
+      var s = knoten('span');
+      s.appendChild(knoten('b', '', String(z[0])));
+      s.appendChild(document.createTextNode(z[1]));
+      p.appendChild(s);
+    });
+    return p;
+  }
+
+  async function api(method, pfad, body) {
+    var opts = { method: method, headers: { Accept: 'application/json' } };
+    if (body !== undefined) {
+      opts.headers['Content-Type'] = 'application/json';
+      opts.body = JSON.stringify(body);
+    }
+    var r = await fetch(pfad, opts);
+    var daten = await r.json().catch(function () { return {}; });
+    if (!r.ok) throw new Error(daten.error || ('HTTP ' + r.status));
+    return daten;
+  }
+
+  function melden(text) { el('duell-meldung').textContent = text; }
+  function zaehlen() {
+    el('duell-zaehler').textContent = zaehler ? zaehler + (zaehler === 1 ? ' Antwort' : ' Antworten') + ' heute hier' : '';
+  }
+
+  // ------------------------------------------------------------ Paar-Duell
+  function zeichnenPaar() {
+    var box = el('duell-feld');
+    box.replaceChildren();
+    box.className = 'duell-paar';
+    if (!paar) {
+      box.appendChild(knoten('p', 'duell-hinweis',
+        modus === 'rezept' ? 'Zu wenig Gerichte für ein Duell.' : 'Zu wenig Zutaten für ein Duell.'));
+      return;
+    }
+    [['a', '←'], ['b', '→']].forEach(function (paarteil, i) {
+      var k = paar[paarteil[0]];
+      var spalte = knoten('div', 'duell-spalte');
+      var karte = knoten('button', 'duell-karte' + (modus === 'zutat' ? ' ist-zutat' : ''));
+      karte.type = 'button';
+      if (modus === 'rezept') karte.appendChild(bild(k));
+      var text = knoten('span', 'duell-karte-text');
+      text.appendChild(knoten('strong', '', k.name));
+      if (modus === 'rezept') {
+        text.appendChild(zahlen(k));
+      } else {
+        text.appendChild(knoten('span', 'duell-info',
+          (k.kategorie ? k.kategorie + ' · ' : '') + 'in ' + k.in_rezepten +
+          (k.in_rezepten === 1 ? ' Rezept' : ' Rezepten')));
+      }
+      text.appendChild(knoten('span', 'duell-taste', 'Taste ' + paarteil[1]));
+      karte.appendChild(text);
+      var gewischt = false;
+      wischbar(karte, function (dx, dy) {
+        if (Math.abs(dy) < WISCH || Math.abs(dy) < 1.5 * Math.abs(dx)) return false;
+        if (dy < 0) einzeln(paarteil[0], 'kenne_nicht');
+        else if (modus === 'rezept') einzeln(paarteil[0], 'will_nicht');
+        else return false;
+        gewischt = true;
+        return true;
+      }, function (dx, dy) {
+        return Math.abs(dy) < WISCH ? '' : dy < 0 ? 'kenne' : (modus === 'rezept' ? 'will' : '');
+      });
+      karte.addEventListener('pointerdown', function () { gewischt = false; });
+      karte.addEventListener('click', function () { if (!gewischt) waehlenPaar(paarteil[0]); });
+      spalte.appendChild(karte);
+      var unter = knoten('div', 'duell-unter');
+      var kenne = knoten('button', '', 'Kenn ich nicht');
+      kenne.type = 'button';
+      kenne.addEventListener('click', function () { einzeln(paarteil[0], 'kenne_nicht'); });
+      unter.appendChild(kenne);
+      if (modus === 'rezept') {
+        var will = knoten('button', '', 'Will ich nicht');
+        will.type = 'button';
+        will.addEventListener('click', function () { einzeln(paarteil[0], 'will_nicht'); });
+        unter.appendChild(will);
+      }
+      spalte.appendChild(unter);
+      box.appendChild(spalte);
+      if (i === 0) box.appendChild(knoten('span', 'duell-oder', 'oder'));
+    });
+  }
+
+  function paarSchluessel(p) { return Math.min(p.a.id, p.b.id) + '-' + Math.max(p.a.id, p.b.id); }
+  function brauchbar(m, p) {
+    return !gehabt[m][paarSchluessel(p)] && ohne[m].indexOf(p.a.id) < 0 && ohne[m].indexOf(p.b.id) < 0;
+  }
+  function paareHolen(m, anzahl, fest) {
+    var q = '/api/vorliebe/paare?ziel=' + m + '&anzahl=' + anzahl + (fest ? '&fest=' + fest : '') +
+      (ohne[m].length ? '&ohne=' + ohne[m].join(',') : '');
+    return api('GET', q).then(function (d) { return d.paare; });
+  }
+  function auffuellen(m) {
+    if (nachladen[m] || vorrat[m].length >= VORRAT_ZIEL) return;
+    nachladen[m] = paareHolen(m, VORRAT_ZIEL).then(function (neu) {
+      neu.forEach(function (p) {
+        if (brauchbar(m, p) && !vorrat[m].some(function (x) { return paarSchluessel(x) === paarSchluessel(p); })) vorrat[m].push(p);
+      });
+    }).catch(function () {}).then(function () { nachladen[m] = null; });
+  }
+  function ohneEintrag(m, id) {
+    vorrat[m] = vorrat[m].filter(function (p) { return p.a.id !== id && p.b.id !== id; });
+  }
+
+  async function ladenPaar(fest) {
+    var m = modus;
+    try {
+      vorrat[m] = vorrat[m].filter(function (p) { return brauchbar(m, p); });
+      if (fest || !vorrat[m].length) {
+        // Läuft gerade ein Nachladen, erst dessen Ergebnis abwarten statt doppelt zu fragen.
+        if (!fest && nachladen[m]) await nachladen[m];
+        if (fest || !vorrat[m].length) {
+          var neu = await paareHolen(m, fest ? 1 : VORRAT_ZIEL, fest);
+          var frisch = neu.filter(function (p) { return brauchbar(m, p); });
+          if (!frisch.length && neu.length) {
+            // Alles war in dieser Sitzung schon dran: der Server lässt die Übersprungenen
+            // dann wieder mitspielen, die Seite fängt die Runde von vorn an.
+            ohne[m] = []; gehabt[m] = {}; frisch = neu;
+          }
+          vorrat[m] = frisch.concat(vorrat[m]);
+        }
+      }
+      if (m !== modus) return;   // inzwischen den Reiter gewechselt
+      paar = vorrat[m].shift() || null;
+      if (paar) gehabt[m][paarSchluessel(paar)] = true;
+      auffuellen(m);
+      // Zutaten nur innerhalb einer Gruppe (seit 2026-11-07): die Frage nennt sie.
+      el('duell-erklaerung').textContent = (modus === 'zutat' && paar && paar.a && paar.a.gruppe)
+        ? (GRUPPEN_FRAGE[paar.a.gruppe] || 'Was davon lieber?') + ' Sie wirkt auf jedes Gericht, in dem sie steckt.'
+        : ERKLAERUNG[modus];
+    } catch (e) {
+      paar = null;
+      melden('Laden fehlgeschlagen: ' + e.message);
+    }
+    zeichnenPaar();
+  }
+
+  async function senden(body, text, fest) {
+    if (belegt) return;   // ein Doppeltipp oder eine gehaltene Taste bucht nur einmal
+    belegt = true;
+    var gezeigt = paar;
+    try {
+      var d = await api('POST', '/api/vorliebe/urteil', body);
+      verlauf.push({ id: d.id, text: text, paar: gezeigt, modus: modus });
+      zaehler += 1; zaehlen();
+      el('duell-zurueck').disabled = false;
+      melden(text);
+      await ladenPaar(fest);
+      if (el('duell-rangliste').open) rangliste();
+    } catch (e) {
+      melden('Nicht gespeichert: ' + e.message);
+    }
+    belegt = false;
+  }
+
+  function waehlenPaar(seite) {
+    if (!paar) return;
+    var sieger = paar[seite], verlierer = paar[seite === 'a' ? 'b' : 'a'];
+    senden({ ziel: modus, art: 'duell', a_id: sieger.id, b_id: verlierer.id },
+           sieger.name + ' vor ' + verlierer.name + '.');
+  }
+
+  function einzeln(seite, art) {
+    if (!paar) return;
+    var k = paar[seite], andere = paar[seite === 'a' ? 'b' : 'a'];
+    var text = art === 'kenne_nicht'
+      ? k.name + ' kommt für drei Monate nicht ins Duell.'
+      : k.name + ' wird nicht mehr vorgeschlagen.';
+    ohneEintrag(modus, k.id);
+    senden({ ziel: modus, art: art, a_id: k.id }, text, andere.id);
+  }
+
+  // ------------------------------------------------------- Drei aus sechs
+  function zeichnenWahl() {
+    var box = el('duell-feld');
+    box.replaceChildren();
+    box.className = 'duell-wahl';
+    if (!runde) {
+      box.appendChild(knoten('p', 'duell-hinweis', 'Zu wenig Gerichte für eine Runde (sechs nötig).'));
+      return;
+    }
+    var raster = knoten('div', 'wahl-raster');
+    runde.karten.forEach(function (k) {
+      var an = gewaehlt.indexOf(k.id) >= 0;
+      var karte = knoten('button', 'wahl-karte' + (an ? ' ist-gewaehlt' : ''));
+      karte.type = 'button';
+      karte.setAttribute('aria-pressed', an ? 'true' : 'false');
+      karte.appendChild(bild(k));
+      var text = knoten('span', 'duell-karte-text');
+      text.appendChild(knoten('strong', '', k.name));
+      text.appendChild(zahlen(k));
+      karte.appendChild(text);
+      var marke = knoten('span', 'wahl-marke', an ? String(gewaehlt.indexOf(k.id) + 1) : '');
+      marke.setAttribute('aria-hidden', 'true');
+      karte.appendChild(marke);
+      karte.addEventListener('click', function () { umschalten(k.id); });
+      raster.appendChild(karte);
+    });
+    box.appendChild(raster);
+    var fertig = knoten('button', 'btn wahl-fertig',
+      gewaehlt.length === runde.waehlen ? 'Diese drei' : gewaehlt.length + ' von ' + runde.waehlen + ' gewählt');
+    fertig.type = 'button';
+    fertig.disabled = gewaehlt.length !== runde.waehlen;
+    fertig.addEventListener('click', abschicken);
+    box.appendChild(fertig);
+  }
+
+  function umschalten(id) {
+    var i = gewaehlt.indexOf(id);
+    if (i >= 0) gewaehlt.splice(i, 1);
+    else if (gewaehlt.length < runde.waehlen) gewaehlt.push(id);
+    zeichnenWahl();
+  }
+
+  async function ladenWahl() {
+    gewaehlt = [];
+    try {
+      var d = await api('GET', '/api/vorliebe/wahl');
+      runde = d.runden[0] || null;
+    } catch (e) {
+      runde = null;
+      melden('Laden fehlgeschlagen: ' + e.message);
+    }
+    zeichnenWahl();
+  }
+
+  async function abschicken() {
+    if (!runde || gewaehlt.length !== runde.waehlen || belegt) return;
+    belegt = true;
+    var uebrig = runde.karten.map(function (k) { return k.id; })
+      .filter(function (id) { return gewaehlt.indexOf(id) < 0; });
+    var namen = runde.karten.filter(function (k) { return gewaehlt.indexOf(k.id) >= 0; })
+      .map(function (k) { return k.name; });
+    try {
+      var d = await api('POST', '/api/vorliebe/wahl', { gewaehlt: gewaehlt, uebrig: uebrig });
+      var text = 'Gewählt: ' + namen.join(', ') + '.';
+      verlauf.push({ kennung: d.kennung, text: text });
+      zaehler += 1; zaehlen();
+      el('duell-zurueck').disabled = false;
+      melden(text);
+      await ladenWahl();
+      if (el('duell-rangliste').open) rangliste();
+    } catch (e) {
+      melden('Nicht gespeichert: ' + e.message);
+    }
+    belegt = false;
+  }
+
+  // ---------------------------------------------------------------- Wischen
+  // Nur mit dem Finger. ``fertig(dx, dy)`` entscheidet beim Loslassen und gibt
+  // true zurück, wenn es etwas gebucht hat; ``zeigen`` färbt den Rahmen vorher.
+  function wischbar(karte, fertig, zeigen) {
+    var start = null;
+    karte.addEventListener('pointerdown', function (e) {
+      if (e.pointerType !== 'touch') return;
+      start = { x: e.clientX, y: e.clientY };
+    });
+    karte.addEventListener('pointermove', function (e) {
+      if (!start) return;
+      var dx = e.clientX - start.x, dy = e.clientY - start.y;
+      karte.style.transform = 'translate(' + Math.max(-110, Math.min(110, dx)) + 'px,' + Math.max(-90, Math.min(90, dy)) + 'px)';
+      karte.dataset.wisch = zeigen(dx, dy);
+    });
+    function ende(e, abbruch) {
+      if (!start) return;
+      var dx = e.clientX - start.x, dy = e.clientY - start.y;
+      start = null; karte.style.transform = ''; karte.dataset.wisch = '';
+      if (!abbruch) fertig(dx, dy);
+    }
+    karte.addEventListener('pointerup', function (e) { ende(e, false); });
+    karte.addEventListener('pointercancel', function (e) { ende(e, true); });
+  }
+
+  // ----------------------------------------------------------------- Stapel
+  function stapelRichtung(dx, dy) {
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < WISCH) return '';
+    if (Math.abs(dx) >= Math.abs(dy)) return dx > 0 ? 'ja' : 'eher_nicht';
+    return dy < 0 ? 'unbedingt' : 'nie';
+  }
+  function zeichnenStapel() {
+    var box = el('duell-feld');
+    box.replaceChildren();
+    box.className = 'duell-stapel';
+    if (!stapelKarte) {
+      box.appendChild(knoten('p', 'duell-hinweis', stapelGehabt.length
+        ? 'Für heute durch: was noch offen ist, war in dieser Runde schon dran.'
+        : 'Keine Gerichte für den Stapel.'));
+      var leiste = knoten('div', 'stapel-leer');
+      var zumDuell = knoten('button', 'btn', 'Weiter im Duell');
+      zumDuell.type = 'button';
+      zumDuell.addEventListener('click', function () {
+        document.querySelector('.duell-reiter [data-modus="rezept"]').click();
+      });
+      leiste.appendChild(zumDuell);
+      if (stapelGehabt.length) {
+        var vorn = knoten('button', 'btn-secondary', 'Noch einmal von vorn');
+        vorn.type = 'button';
+        vorn.addEventListener('click', function () { stapelGehabt = []; ladenStapel(); });
+        leiste.appendChild(vorn);
+      }
+      box.appendChild(leiste);
+      return;
+    }
+    var k = stapelKarte;
+    var karte = knoten('div', 'stapel-karte');
+    karte.appendChild(bild(k));
+    var text = knoten('span', 'duell-karte-text');
+    text.appendChild(knoten('strong', '', k.name));
+    text.appendChild(zahlen(k));
+    karte.appendChild(text);
+    wischbar(karte, function (dx, dy) {
+      var a = stapelRichtung(dx, dy);
+      if (a) antworten(a);
+    }, stapelRichtung);
+    box.appendChild(karte);
+    var antw = knoten('div', 'stapel-antworten');
+    STAPEL.forEach(function (x) {
+      var b = knoten('button', x[0] === 'nie' ? 'btn-secondary stapel-nie' : 'btn-secondary');
+      b.type = 'button';
+      b.dataset.antwort = x[0];
+      b.appendChild(document.createTextNode(x[1] + ' '));
+      b.appendChild(knoten('span', 'duell-taste', x[2]));
+      b.addEventListener('click', function () { antworten(x[0]); });
+      antw.appendChild(b);
+    });
+    box.appendChild(antw);
+    var unter = knoten('div', 'duell-unter');
+    var kenne = knoten('button', '', 'Kenn ich nicht');
+    kenne.type = 'button';
+    kenne.addEventListener('click', function () { antworten('kenne_nicht'); });
+    unter.appendChild(kenne);
+    box.appendChild(unter);
+  }
+  async function ladenStapel() {
+    try {
+      var d = await api('GET', '/api/vorliebe/stapel?anzahl=1&ohne=' + stapelGehabt.join(','));
+      stapelKarte = d.karten[0] || null;
+    } catch (e) {
+      stapelKarte = null;
+      melden('Laden fehlgeschlagen: ' + e.message);
+    }
+    zeichnenStapel();
+  }
+  var STAPEL_TEXT = {
+    unbedingt: ': unbedingt.', ja: ': ja.', eher_nicht: ': eher nicht.',
+    nie: ' wird nicht mehr vorgeschlagen.', kenne_nicht: ' kommt für drei Monate nicht dran und steht auf der Probierliste.'
+  };
+  async function antworten(a) {
+    if (!stapelKarte || belegt) return;
+    belegt = true;
+    var k = stapelKarte;
+    var art = a === 'nie' ? 'will_nicht' : a;
+    try {
+      var d = await api('POST', '/api/vorliebe/urteil', { ziel: 'rezept', art: art, a_id: k.id });
+      stapelGehabt.push(k.id);
+      verlauf.push({ id: d.id, text: k.name + STAPEL_TEXT[a], stapel: k });
+      zaehler += 1; zaehlen();
+      el('duell-zurueck').disabled = false;
+      melden(k.name + STAPEL_TEXT[a]);
+      await ladenStapel();
+      if (el('duell-rangliste').open) rangliste();
+    } catch (e) {
+      melden('Nicht gespeichert: ' + e.message);
+    }
+    belegt = false;
+  }
+
+  // --------------------------------------------------------------- Leiste
+  function laden() {
+    return modus === 'wahl' ? ladenWahl() : modus === 'stapel' ? ladenStapel() : ladenPaar();
+  }
+  function warten(art) {
+    wartet = art;
+    el('duell-hilfe').textContent = art
+      ? (art === 'will_nicht' ? 'Will ich nicht' : 'Kenn ich nicht') + ': welches? ← oder →, Esc bricht ab.'
+      : HILFE[modus];
+  }
+
+  el('duell-gleich').addEventListener('click', function () {
+    if (modus === 'wahl' || modus === 'stapel' || !paar) return;
+    senden({ ziel: modus, art: 'gleich', a_id: paar.a.id, b_id: paar.b.id },
+           paar.a.name + ' und ' + paar.b.name + ' gleich gut.');
+  });
+  el('duell-weiter').addEventListener('click', function () {
+    melden('');
+    if (modus === 'stapel' && stapelKarte) stapelGehabt.push(stapelKarte.id);
+    // Übersprungene kommen in dieser Sitzung nicht wieder (wie in medien, ``ohne``).
+    if ((modus === 'rezept' || modus === 'zutat') && paar) ohne[modus].push(paar.a.id, paar.b.id);
+    laden();
+  });
+  el('duell-zurueck').addEventListener('click', async function () {
+    var letztes = verlauf.pop();
+    if (!letztes) return;
+    try {
+      await api('POST', '/api/vorliebe/zuruecknehmen',
+                letztes.kennung ? { kennung: letztes.kennung } : { id: letztes.id });
+      zaehler = Math.max(0, zaehler - 1); zaehlen();
+      melden('Zurückgenommen: ' + letztes.text);
+      if (letztes.stapel !== undefined && modus === 'stapel') {
+        // Dieselbe Karte wieder vorn, wie im medien-Stapel.
+        stapelGehabt = stapelGehabt.filter(function (x) { return x !== letztes.stapel.id; });
+        stapelKarte = letztes.stapel;
+        zeichnenStapel();
+      } else if (letztes.paar && letztes.modus === modus) {
+        // Dasselbe Paar wieder, wie in medien und in der App.
+        if (paar) vorrat[modus].unshift(paar);
+        paar = letztes.paar;
+        zeichnenPaar();
+      }
+      if (el('duell-rangliste').open) rangliste();
+    } catch (e) {
+      verlauf.push(letztes);
+      melden('Zurücknehmen fehlgeschlagen: ' + e.message);
+    }
+    el('duell-zurueck').disabled = verlauf.length === 0;
+  });
+
+  document.querySelectorAll('.duell-reiter .tab-btn').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.querySelectorAll('.duell-reiter .tab-btn').forEach(function (x) {
+        x.classList.toggle('active', x === b);
+        x.setAttribute('aria-selected', x === b ? 'true' : 'false');
+      });
+      modus = b.dataset.modus;
+      el('duell-erklaerung').textContent = ERKLAERUNG[modus];
+      el('duell-gleich').hidden = modus === 'wahl' || modus === 'stapel';
+      warten(null);
+      el('duell-weiter').textContent = modus === 'wahl' ? 'Andere sechs' : 'Überspringen';
+      verlauf = [];
+      el('duell-zurueck').disabled = true;
+      melden('');
+      laden();
+      if (el('duell-rangliste').open) rangliste();
+    });
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (modus === 'wahl') return;
+    if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+    if (modus === 'stapel') {
+      var a = STAPEL_TASTE[e.key];
+      if (a) { e.preventDefault(); antworten(a); }
+      else if (e.key === 'k' || e.key === 'K') antworten('kenne_nicht');
+      else if (e.key === ' ') { e.preventDefault(); el('duell-weiter').click(); }
+      return;
+    }
+    var seite = { ArrowLeft: 'a', ArrowRight: 'b' }[e.key];
+    if (e.key === 'PageUp' || (e.key === 'PageDown' && modus === 'rezept')) {
+      e.preventDefault();
+      warten(e.key === 'PageUp' ? 'kenne_nicht' : 'will_nicht');
+    } else if (wartet && e.key === 'Escape') {
+      e.preventDefault(); warten(null);
+    } else if (seite) {
+      e.preventDefault();
+      var art = wartet; warten(null);
+      if (art) einzeln(seite, art); else waehlenPaar(seite);
+    } else if (wartet) {
+      return;
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault(); el('duell-gleich').click();
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault(); el('duell-weiter').click();
+    }
+  });
+
+  async function rangliste() {
+    var liste = el('duell-liste');
+    var ziel = modus === 'zutat' ? 'zutat' : 'rezept';
+    try {
+      var d = await api('GET', '/api/vorliebe/rangliste?ziel=' + ziel);
+      liste.replaceChildren();
+      d.eintraege.forEach(function (e) {
+        var li = knoten('li');
+        li.appendChild(knoten('span', 'duell-name', e.name));
+        var balken = knoten('span', 'duell-balken');
+        var fuell = knoten('span');
+        fuell.style.width = e.wert + '%';
+        balken.appendChild(fuell);
+        li.appendChild(balken);
+        // Unter drei Urteilen ist der Wert eine Vermutung: „~“ davor, erklärt unter der Liste.
+        li.appendChild(knoten('span', 'duell-wert', (e.urteile < 3 ? '~' : '') + e.wert));
+        // Bewegung seit 30 Tagen (2026-12-06); ohne alten Stand liefert der Server keine.
+        var bew = knoten('span', 'duell-bewegung', '');
+        if (e.neu) { bew.textContent = 'neu'; bew.title = 'vor 30 Tagen noch ohne Urteil'; }
+        else if (e.bewegung) {
+          var n = Math.abs(e.bewegung);
+          bew.className += e.bewegung > 0 ? ' hoch' : ' runter';
+          bew.textContent = (e.bewegung > 0 ? '▲ ' : '▼ ') + n;
+          bew.title = n + (n === 1 ? ' Platz ' : ' Plätze ') + (e.bewegung > 0 ? 'höher' : 'tiefer') + ' als vor 30 Tagen';
+        }
+        li.appendChild(bew);
+        liste.appendChild(li);
+      });
+      el('duell-rest').textContent = d.eintraege.length
+        ? 'Wert 50 ist neutral, ~ heißt vorläufig (unter drei Urteilen). Gereiht wird vorsichtig: wenige Urteile stehen etwas tiefer als ihr Wert, bis weitere sie bestätigen. Der Pfeil zeigt die Plätze seit 30 Tagen. Noch ohne Urteil: ' + d.ohne_urteil + '. Ein Urteil zählt nach einem halben Jahr nur noch halb.'
+        : 'Noch keine Urteile.';
+    } catch (e) {
+      el('duell-rest').textContent = 'Rangliste nicht geladen: ' + e.message;
+    }
+  }
+  el('duell-rangliste').addEventListener('toggle', function () {
+    if (el('duell-rangliste').open) rangliste();
+  });
+
+  // /duell?modus=wahl oeffnet gleich den passenden Reiter (Verweis aus dem Dashboard).
+  var start = new URLSearchParams(location.search).get('modus');
+  var reiter = start && document.querySelector('.duell-reiter [data-modus="' + start + '"]');
+  if (reiter) reiter.click(); else { warten(null); laden(); }
+})();
+</script>
+{% endblock %}

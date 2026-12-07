@@ -1,0 +1,76 @@
+services:
+  mealprep:
+    build: .
+    container_name: mealprep
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /run
+    ports:
+      - "127.0.0.1:8096:8000"
+    volumes:
+      - mealprep-data:/app/data
+      # Rezept-Vault, die Wahrheit des gemeinsamen Katalogs (app/services/rezept_vault.py).
+      # Fehlt der Ordner auf dem Wirt, legt Docker einen leeren an; der Abgleich
+      # meldet dann "nicht_eingehaengt" und laesst den Katalog stehen.
+      - ${REZEPT_VAULT_WIRT:-../wissen-rezepte/bestand}:/app/rezepte:ro
+    environment:
+      - PYTHONDONTWRITEBYTECODE=1
+      - DATABASE_URL=sqlite:////app/data/app.db
+      - LAGER_BASE_URL=http://lager:8000
+      - KALENDER_BASE_URL=http://kalender:8085
+      - KALENDER_FEED_TOKEN=${KALENDER_FEED_TOKEN:-}
+      # Native Apps: HS256-Backend-JWT verifizieren (aud=mealprep-api). Wert aus
+      # .env (git-ignored), muss == SAGANTA_BACKEND_SECRET des auth-service sein.
+      - SAGANTA_BACKEND_SECRET=${SAGANTA_BACKEND_SECRET:-}
+      # Dieser Dienst hat KEIN env_file. Alles aus .env muss hier einzeln
+      # durchgereicht werden, sonst steht der Wert in der Datei und kommt im
+      # Container nie an. Beim Mandanten-Geheimnis waere das besonders tueckisch:
+      # das Ausrollskript meldet einen Fingerabdruck, der Dienst bliebe still im
+      # ungeprueften Zustand.
+      # Echtheitsnachweis fuer X-Saganta-Sub (app/tenant_auth.py):
+      - MEALPREP_TENANT_SECRET=${MEALPREP_TENANT_SECRET:-}
+      # Geheimnis DES LAGERS, fuer ausgehende Aufrufe dorthin:
+      - LAGER_TENANT_SECRET=${LAGER_TENANT_SECRET:-}
+      # Dasselbe fuer ausgehende Aufrufe nach fitness. Ohne den Wert geht der
+      # Mandanten-Header ungesigniert hinueber, was fitness in seiner
+      # Beobachtungsphase annimmt.
+      - FITNESS_TENANT_SECRET=${FITNESS_TENANT_SECRET:-}
+      - TENANT_HEADER_ENFORCE=${TENANT_HEADER_ENFORCE:-0}
+      # Tagesbezogener Bedarf: Anteil, der vom Ruhetag auf den Trainingstag
+      # wandert. 0 schaltet die Tagesunterscheidung ab.
+      - TRAININGSTAG_ANTEIL=${TRAININGSTAG_ANTEIL:-0.10}
+      # Mandant fuer headerlose interne Aufrufer. Leer = niemand, fail-closed.
+      - DEFAULT_OWNER_SUB=${DEFAULT_OWNER_SUB:-}
+    networks:
+      - default
+      - eingang-net
+      - app-net
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+          cpus: "0.5"
+
+volumes:
+  mealprep-data:
+
+networks:
+  eingang-net:
+    ipam:
+      config:
+        - subnet: 10.212.1.0/24
+  app-net:
+    ipam:
+      config:
+        - subnet: 10.212.2.0/24
