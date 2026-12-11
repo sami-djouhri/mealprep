@@ -6,7 +6,10 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from pydantic import ValidationError
+
 from app.db import get_db
+from app.schemas import UserProfileUpdate
 from app.models import Ingredient, Recipe
 from app.services.profile import ProfileService
 from app.services.goals import GoalsService
@@ -203,7 +206,14 @@ async def profile_update_body(
     db: Session = Depends(get_db),
 ):
     form = await request.form()
+    try:
+        return await _koerperdaten_speichern(form, db)
+    except (ValueError, ValidationError) as fehler:
+        log.info("Koerperdaten abgelehnt: %s", fehler)
+        return RedirectResponse(url="/profil?flash=Eingabe+ung%C3%BCltig%2C+nichts+gespeichert", status_code=303)
 
+
+async def _koerperdaten_speichern(form, db: Session) -> RedirectResponse:
     def _float_or_none(key: str) -> float | None:
         val = form.get(key)
         if val is None or val == "":
@@ -231,6 +241,9 @@ async def profile_update_body(
         from datetime import date as date_type
         werte["birth_date"] = date_type.fromisoformat(birth_date_str)
 
+    # Dieselben Grenzen wie der App-Pfad (UserProfileUpdate): weight_kg=0
+    # ergab vorher Protein-/Fettziel 0, und der Planer plante danach damit.
+    werte = UserProfileUpdate(**werte).model_dump(exclude_unset=True)
     koerperdaten_setzen(db, werte)
     db.commit()
     return RedirectResponse(

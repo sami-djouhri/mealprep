@@ -437,7 +437,7 @@ class ShoppingService:
 
     @staticmethod
     def _suggest_packs(ingredient: Ingredient, needed: float) -> list[int]:
-        sizes = ingredient.typical_pack_sizes
+        sizes = [s for s in (ingredient.typical_pack_sizes or []) if isinstance(s, (int, float)) and s > 0]
         if not sizes:
             return []
         sizes_sorted = sorted(sizes, reverse=True)

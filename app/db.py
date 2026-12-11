@@ -19,6 +19,11 @@ def _set_sqlite_pragma(dbapi_conn, _connection_record):
     cursor = dbapi_conn.cursor()
     cursor.execute("PRAGMA journal_mode=WAL")
     cursor.execute("PRAGMA foreign_keys=ON")
+    # Der Tagestakt (Thread) haelt beim Neu-Abstimmen die Schreibsperre, waehrend
+    # er das Lager abfragt (bis LAGER_TIMEOUT_SEC) und vierzehn Tage durchrechnet.
+    # Mit der Vorgabe von 5 s scheiterte ein gleichzeitiger Request mit
+    # "database is locked"; 30 s laesst ihn warten.
+    cursor.execute("PRAGMA busy_timeout=30000")
     cursor.close()
 
 

@@ -17,6 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.domain import DomainError
+from app.services import tagestakt
 from app.models import Ingredient, IntakeItem, MealSlot, Recipe, RecipeIngredient
 from app.services import haushalt
 from app.services.lager_adapter import LagerAdapter
@@ -56,7 +57,7 @@ def slot_essen(db: Session, slot: MealSlot, lager: LagerAdapter | None = None) -
         log.warning("Anbrechen im Lager gescheitert: %s", exc)
 
     intake = IntakeItem(source_type="RECIPE_PORTION", source_id=recipe.id, amount=1,
-                        unit="portion", meal_slot_id=slot.id)
+                        unit="portion", meal_slot_id=slot.id, timestamp=tagestakt.jetzt())
     intake.nutrients = dict(recipe.nutrition_per_portion or {})
     db.add(intake)
     slot.status = "eaten"

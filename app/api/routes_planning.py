@@ -13,7 +13,7 @@ from app.db import get_db
 from app.domain import DomainError
 from app.models import Ingredient, IntakeItem, MealSlot, Recipe, RecipeIngredient
 from app.schemas import MealSlotCreate, MealSlotOut, MealSlotUpdate, PlanDayResult
-from app.services import lager_dringend
+from app.services import lager_dringend, tagestakt
 from app.services.lager_adapter import LagerAdapter
 from app.services.planning import PlanningService
 from app.services.shopping import ShoppingService
@@ -37,8 +37,15 @@ def list_slots(target_date: date | None = None, db: Session = Depends(get_db)):
     return [_slot_out(s) for s in rows]
 
 
+def _rezept_pruefen(db: Session, recipe_id: int | None) -> None:
+    # Vorher lief eine fremde Rezept-ID in den FK-Fehler beim Commit (500).
+    if recipe_id is not None and db.get(Recipe, recipe_id) is None:
+        raise DomainError("Rezept nicht gefunden", {"recipe_id": recipe_id})
+
+
 @router.post("/slots", response_model=MealSlotOut, status_code=201)
 def create_slot(body: MealSlotCreate, db: Session = Depends(get_db)):
+    _rezept_pruefen(db, body.planned_recipe_id)
     slot = MealSlot(
         date=body.date,
         slot_type=body.slot_type,
@@ -59,6 +66,12 @@ def update_slot(slot_id: int, body: MealSlotUpdate, db: Session = Depends(get_db
     if not slot:
         raise DomainError("Meal-Slot nicht gefunden", {"slot_id": slot_id})
     data = body.model_dump(exclude_unset=True)
+    if "planned_recipe_id" in data:
+        _rezept_pruefen(db, data["planned_recipe_id"])
+    # Ein gegessener Slot hat sein IntakeItem; zurueck auf "planned" hiesse
+    # ein zweites Abbuchen (gleiche Regel wie Tausch in Web und App).
+    if slot.status == "eaten" and (data.get("status") or data.get("planned_recipe_id")):
+        raise DomainError("Schon gegessen, Slot laesst sich nicht mehr umplanen", {"slot_id": slot_id})
     for key, val in data.items():
         setattr(slot, key, val)
     db.commit()
@@ -264,6 +277,9 @@ def commit_slot(slot_id: int, portions: int = Query(1, ge=1, le=20), db: Session
         amount=portions,
         unit="portion",
         meal_slot_id=slot.id,
+        # Ortszeit wie in essen.slot_essen; der server_default rechnet UTC
+        # und schob eine Mahlzeit nach Mitternacht in den Vortag.
+        timestamp=tagestakt.jetzt(),
     )
     intake.nutrients = scaled
     db.add(intake)

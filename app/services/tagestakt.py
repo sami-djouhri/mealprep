@@ -45,6 +45,18 @@ def heute() -> date:
     return datetime.now(ZONE).date()
 
 
+def jetzt() -> datetime:
+    """Ortszeit ohne Zone, passend zu den DateTime-Spalten.
+
+    Der Container laeuft auf UTC (kein TZ gesetzt): `datetime.now()` und der
+    server_default `CURRENT_TIMESTAMP` liegen beide eine bis zwei Stunden vor
+    der Ortszeit. Ein Abendessen um 00:30 landete so im Vortag und fehlte im
+    Tagesstand (gemessen 2026-12-08 in der Durchsicht). Tage werden ueberall
+    mit `heute()` in Europe/Berlin gerechnet, also gehoert der Zeitstempel
+    auch dorthin."""
+    return datetime.now(ZONE).replace(tzinfo=None)
+
+
 def einmal_planen(tag: date) -> None:
     """Plant ab ``tag`` fuer den Vorgabe-Mandanten. Bereits geplante Tage
     ueberspringt ``plan_range`` selbst."""

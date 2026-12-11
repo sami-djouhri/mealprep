@@ -62,6 +62,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.domain import DomainError
+from app.services import tagestakt
 from app.models import Ingredient, Recipe, RecipeIngredient, UserProfile, VorliebeUrteil
 from app.services import bilder
 from app.services.recipes import RecipesService
@@ -491,8 +492,9 @@ def urteilen(db: Session, ziel: str, art: str, a_id: int, b_id: int | None = Non
     u = VorliebeUrteil(ziel=ziel, art=art, a_id=a_id, b_id=b_id,
                        slot_id=slot_id if art in NACH_DEM_ESSEN else None, kennung=kennung,
                        # Ausdruecklich gesetzt: der server_default der Datenbank
-                       # ist UTC, gerechnet wird hier mit der Ortszeit.
-                       am=datetime.now())
+                       # ist UTC, gerechnet wird hier mit der Ortszeit. Auch
+                       # datetime.now() ist im Container UTC, deshalb tagestakt.jetzt().
+                       am=tagestakt.jetzt())
     db.add(u)
     db.flush()
     return u

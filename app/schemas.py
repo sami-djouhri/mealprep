@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
-from pydantic import BaseModel, Field, model_validator
+from typing import Literal
+
+from pydantic import BaseModel, Field, PositiveInt, model_validator
 
 
 # ---------------------------------------------------------------------------
@@ -34,7 +36,7 @@ class IngredientCreate(BaseModel):
     category: str | None = Field(None, max_length=100)
     default_unit: str = Field("g", max_length=20)
     nutrition_per_100: NutritionInfo | None = None
-    typical_pack_sizes: list[int] = Field(default_factory=list)
+    typical_pack_sizes: list[PositiveInt] = Field(default_factory=list)
     shelf_life_type: str = "MHD"
     synonyms: list[str] = Field(default_factory=list)
     lager_product_id: int | None = None
@@ -192,20 +194,24 @@ class DecisionResult(BaseModel):
 # Meal Slot
 # ---------------------------------------------------------------------------
 
+SlotTyp = Literal["breakfast", "packed_lunch", "lunch", "dinner", "snack"]
+
+
 class MealSlotCreate(BaseModel):
     date: date
-    slot_type: str
+    slot_type: SlotTyp
     time_window_start: str | None = None
     time_window_end: str | None = None
     planned_recipe_id: int | None = None
 
 
 class MealSlotUpdate(BaseModel):
-    slot_type: str | None = None
+    slot_type: SlotTyp | None = None
     time_window_start: str | None = None
     time_window_end: str | None = None
     planned_recipe_id: int | None = None
-    status: str | None = None
+    # "eaten" nur ueber den Commit-Weg (der schreibt das IntakeItem), hier nicht.
+    status: Literal["planned", "skipped"] | None = None
 
 
 class MealSlotOut(BaseModel):

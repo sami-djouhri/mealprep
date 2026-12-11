@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.db import get_db
 from app.domain import DomainError
+from app.services import tagestakt
 from app.models import GoalPhase, IntakeItem, MealSlot, Recipe, Supplement, SupplementLog
 
 log = logging.getLogger(__name__)
@@ -827,6 +828,10 @@ def swap_slot(slot_id: int, body: SwapRequest, db: Session = Depends(get_db)):
     if not slot:
         raise DomainError("Meal-Slot nicht gefunden", {"slot_id": slot_id})
 
+    # Wie im App-Pfad (`routes_app._tauschen`): ein gegessener Slot hat sein
+    # IntakeItem schon; wieder auf "planned" hiesse ein zweites Abbuchen.
+    if slot.status == "eaten":
+        raise DomainError("Schon gegessen, tauschen geht nicht mehr", {"slot_id": slot_id})
     recipe = db.get(Recipe, body.recipe_id)
     if not recipe:
         raise DomainError("Rezept nicht gefunden", {"recipe_id": body.recipe_id})
@@ -934,7 +939,7 @@ def get_supplements(
     target_date: date | None = None,
     db: Session = Depends(get_db),
 ):
-    d = target_date or date.today()
+    d = target_date or tagestakt.heute()
     return _get_supplements(db, d)
 
 
@@ -944,7 +949,7 @@ def toggle_supplement(
     target_date: date | None = None,
     db: Session = Depends(get_db),
 ):
-    d = target_date or date.today()
+    d = target_date or tagestakt.heute()
     supp = db.get(Supplement, supplement_id)
     if not supp:
         raise DomainError("Supplement nicht gefunden", {"id": supplement_id})
@@ -992,7 +997,7 @@ def log_adhoc_intake(
     db: Session = Depends(get_db),
 ):
     """Log an ad-hoc meal (outside planned slots)."""
-    d = target_date or date.today()
+    d = target_date or tagestakt.heute()
 
     label = body.label
     nutrients: dict = {}
@@ -1039,7 +1044,7 @@ def delete_adhoc_intake(
         raise DomainError("Slot-gebundene Intakes können nicht direkt gelöscht werden")
 
     # Determine date from timestamp for dashboard rebuild
-    d = item.timestamp.date() if item.timestamp else date.today()
+    d = item.timestamp.date() if item.timestamp else tagestakt.heute()
 
     db.delete(item)
     db.commit()
@@ -1058,7 +1063,7 @@ def get_stats(
     db: Session = Depends(get_db),
 ):
     """Aggregate intake stats for the last N days."""
-    today = date.today()
+    today = tagestakt.heute()
     start = today - timedelta(days=period - 1)
 
     # Get all intake items in the period

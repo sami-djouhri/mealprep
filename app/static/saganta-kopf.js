@@ -1,7 +1,7 @@
 /* ERZEUGT, NICHT VON HAND AENDERN.
  *
  * Quellen: saganta/packages/ui/src/apps.ts, packages/ui/src/components/Icon.svelte,
- * packages/design-tokens/src/theme.css (Pruefsumme 6c46b622bad2)
+ * packages/design-tokens/src/theme.css (Pruefsumme c19221f7bb50)
  * Werkzeug: saganta/scripts/kopf-erzeugen.py --schreiben
  *
  * Der Saganta-Kopf fuer Dienste ausserhalb der SvelteKit-Suite, Gegenstueck
@@ -208,16 +208,6 @@
     "subHeim": null,
     "nurHeim": true,
     "signatur": "repeating-linear-gradient(90deg, currentColor 0 8px, transparent 8px 16px)"
-  },
-  {
-    "id": "walle",
-    "name": "Wall-E",
-    "beschreibung": "Suchziele, Funde und Preise für Hardware, eBay-Beobachtungsliste.",
-    "icon": "target",
-    "sub": "walle",
-    "subHeim": null,
-    "nurHeim": true,
-    "signatur": "repeating-linear-gradient(90deg, currentColor 0 2px, transparent 2px 5px, currentColor 5px 11px, transparent 11px 14px)"
   }
 ];
 
